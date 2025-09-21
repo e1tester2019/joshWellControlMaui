@@ -57,6 +57,7 @@ public sealed partial class SimulationViewModel : ObservableObject
 		Annulus = _state.Annulus,
 		Slug = _state.Slug,
 		Backfill = _state.Backfill,
-		Settings = _state.Settings
+		Settings = _state.Settings,
+		Window = _state.Window,
 	};
 }

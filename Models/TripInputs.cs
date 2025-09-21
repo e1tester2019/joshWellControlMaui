@@ -9,4 +9,5 @@ public sealed class TripInputs
 	public SlugPlan Slug { get; set; } = new();
 	public BackfillPlan Backfill { get; set; } = new();
 	public TripSettings Settings { get; set; } = new();
+	public PressureWindow Window { get; set; } = new();
 }
