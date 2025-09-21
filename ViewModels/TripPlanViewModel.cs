@@ -18,6 +18,7 @@ public sealed partial class TripPlanViewModel : ObservableObject
 		[ObservableProperty] private double slugPlaceAtTVD_m;
 		[ObservableProperty] private double killWellPressure_kPa;
 		[ObservableProperty] private double killAnnularPressure_kPa;
+		[ObservableProperty] private double killPipePressure_kPa;
 
 		[ObservableProperty] private double backfillFixedVol_m3;
 		[ObservableProperty] private double backfillDensity_kgpm3;
@@ -46,7 +47,9 @@ public sealed partial class TripPlanViewModel : ObservableObject
 			SlugPlaceAtMD_m = _state.Slug.PlaceAtMD_m;
 			SlugPlaceAtTVD_m = _state.Slug.PlaceAtTVD_m;
 			KillWellPressure_kPa = _state.Slug.KillWellPressure_kPa;
-			KillAnnularPressure_kPa = state.Slug.KillAnnularPressure_kPa;
+			KillAnnularPressure_kPa = _state.Slug.KillAnnularPressure_kPa;
+			KillPipePressure_kPa = _state.Slug.KillPipePressure_kPa;
+			
 
 			BackfillFixedVol_m3 = _state.Backfill.FixedVolume_m3;
 			BackfillDensity_kgpm3 = _state.Backfill.BackfillDensity_kgpm3;
@@ -64,21 +67,28 @@ public sealed partial class TripPlanViewModel : ObservableObject
 		private void Apply()
 		{
 			// push values back into shared state
-			_state.Settings.BaseMudDensity_kgpm3 = BaseMudDensity_kgpm3;
+			 _state.Settings.BaseMudDensity_kgpm3 = BaseMudDensity_kgpm3;
+			 _state.Settings.CrackFloatsPressure_kPa = CrackFloatsPressure_kPa;
+			 _state.Settings.DesiredOverKillDensity_kgpm3 = DesiredOverKillDensity_kgpm3;
+			 _state.Settings.PorePressurePlusOverKill_kgpm3 = PorePressurePlusOverKillDensity_kgpm3;
 
-			_state.Slug.Density_kgpm3 = SlugDensity_kgpm3;
-			_state.Slug.TotalVolume_m3 = SlugVolume_m3;
-			_state.Slug.PlaceAtMD_m = SlugPlaceAtMD_m;
-			_state.Slug.PlaceAtTVD_m = SlugPlaceAtTVD_m;
+			 _state.Slug.Density_kgpm3 = SlugDensity_kgpm3;
+			 _state.Slug.TotalVolume_m3 = SlugVolume_m3;
+			 _state.Slug.PlaceAtMD_m = SlugPlaceAtMD_m;
+			 _state.Slug.PlaceAtTVD_m = SlugPlaceAtTVD_m;
+			 _state.Slug.KillWellPressure_kPa = KillWellPressure_kPa;
+			 _state.Slug.KillAnnularPressure_kPa = KillAnnularPressure_kPa;
+			 _state.Slug.KillPipePressure_kPa = KillPipePressure_kPa;
+			
 
-			_state.Backfill.FixedVolume_m3 = BackfillFixedVol_m3;
-			_state.Backfill.BackfillDensity_kgpm3 = BackfillDensity_kgpm3;
-			_state.Backfill.SwitchToBaseAfterFixed = SwitchToBaseAfterFixed;
+			 _state.Backfill.FixedVolume_m3 = BackfillFixedVol_m3;
+			 _state.Backfill.BackfillDensity_kgpm3 = BackfillDensity_kgpm3;
+			 _state.Backfill.SwitchToBaseAfterFixed = SwitchToBaseAfterFixed;
 
-			_state.Settings.StartMD_m = StartMD_m;
-			_state.Settings.EndMD_m = EndMD_m;
-			_state.Settings.Step_m = Step_m;
-			_state.Settings.InitialSABP_kPa = InitialSABP_kPa;
+			 _state.Settings.StartMD_m = StartMD_m;
+			 _state.Settings.EndMD_m = EndMD_m;
+			 _state.Settings.Step_m = Step_m;
+			 _state.Settings.InitialSABP_kPa = InitialSABP_kPa;
 
 			UpdateStatus("Applied.");
 		}

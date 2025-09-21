@@ -30,7 +30,7 @@ public interface IGeometryService
 
 	// Debug / query
 	DrillStringSection? DrillStringAt(double md);
-	AnnulusSection?     AnnulusAt(double md);
+	AnnulusSection? AnnulusAt(double md);
 }
 
 public sealed class GeometryService : IGeometryService

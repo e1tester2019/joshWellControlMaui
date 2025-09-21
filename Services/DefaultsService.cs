@@ -28,7 +28,7 @@ public sealed class DefaultsService
             {
                 Name = "DP",
                 OuterDiameter_mm = 114.3,
-                InnerDiameter_mm = 99.5,
+                InnerDiameter_mm = 95.5,
                 Length_m = 5100
             }
         });
@@ -50,15 +50,14 @@ public sealed class DefaultsService
         state.Window.Frac = new GradientPoint { TVD_m = 3223, Gradient_kgpm3perm = 2000 };
         
         // TRIP SETTINGS
-        state.Settings.StartMD_m     = 5000;
+        state.Settings.StartMD_m     = 5100;
         state.Settings.EndMD_m       = 0;
         state.Settings.Step_m        = 2.0;
-        state.Settings.InitialSABP_kPa = 0;
         state.Settings.CrackFloatsPressure_kPa = 1250;
         state.Settings.BaseMudDensity_kgpm3 = 1315;
         state.Settings.DesiredOverKillDensity_kgpm3 = 30;
         state.Settings.PorePressurePlusOverKill_kgpm3 = (state.Window.Pore?.Gradient_kgpm3perm ?? 0) + state.Settings.DesiredOverKillDensity_kgpm3;
-
+        
         // TRIP PLAN defaults (slug & backfill)
         // SLUG
         state.Slug.PlaceAtMD_m    = 3415;
@@ -70,10 +69,23 @@ public sealed class DefaultsService
         state.Slug.KillWellPressure_kPa = state.Slug.MudWeightDiff_kgpm3 * state.Slug.PlaceAtTVD_m * 0.00981;
         state.Slug.Density_kgpm3   = (state.Slug.KillWellPressure_kPa + state.Settings.CrackFloatsPressure_kPa) / state.Slug.PlaceAtTVD_m / 0.00981 +
                                      state.Settings.PorePressurePlusOverKill_kgpm3;
+        state.Slug.PipeKillMudWeightDiff_kgpm3 =
+            state.Slug.Density_kgpm3 - state.Settings.BaseMudDensity_kgpm3;
+
+        state.Slug.KillPipePressure_kPa = 5284;
+        state.Slug.KillAnnularPressure_kPa = state.Slug.KillWellPressure_kPa - state.Slug.KillPipePressure_kPa;
         
         // BACKFILL
-        state.Backfill.FixedVolume_m3  = 0.0162;
-        state.Backfill.BackfillDensity_kgpm3    = 1300;
+        state.Backfill.FixedVolume_m3  = state.DrillString.Sum(x =>
+        {
+            var displacement = x.Tubular.Displacement_m3perm;
+            var length = x.Length_m;
+            return length * displacement;
+        });
+        state.Backfill.BackfillDensity_kgpm3    = 1516;
         state.Backfill.SwitchToBaseAfterFixed = true;
+        
+        state.Settings.InitialSABP_kPa = (state.Settings.PorePressurePlusOverKill_kgpm3 - state.Settings.BaseMudDensity_kgpm3) * state.Slug.PlaceAtTVD_m * 0.00981;
+
     }
 }

@@ -20,7 +20,8 @@ public sealed partial class SimulationViewModel : ObservableObject
 
 	public SimulationViewModel(INumericalTripModelService engine, ProjectState state)
 	{
-		_engine = engine; _state = state;
+		_engine = engine;
+		_state = state;
 	}
 
 	[RelayCommand]
@@ -39,7 +40,7 @@ public sealed partial class SimulationViewModel : ObservableObject
 		var (ok, msg) = _engine.ValidateInputs(inputs);
 		if (!ok) { ValidationMessage = msg; return; }
 
-		Steps = new ObservableCollection<Models.TripStep>(_engine.Run(inputs));
+		Steps = new ObservableCollection<TripStep>(_engine.Run(inputs));
 	}
 
 	[RelayCommand]
@@ -49,7 +50,7 @@ public sealed partial class SimulationViewModel : ObservableObject
 		ValidationMessage = "Cleared.";
 	}
 
-	private Models.TripInputs BuildInputs() => new Models.TripInputs
+	private TripInputs BuildInputs() => new TripInputs
 	{
 		Surveys = _state.Surveys,
 		DrillString = _state.DrillString,

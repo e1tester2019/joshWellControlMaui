@@ -4,7 +4,9 @@
     x:Name="RootPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-    Title="Simulation">
+    xmlns:viewModel="clr-namespace:JoshWellControl.ViewModels"
+    Title="Simulation"
+    >
 
     <ContentPage.ToolbarItems>
         <ToolbarItem Text="Validate" Priority="0" Order="Primary"
@@ -21,18 +23,6 @@
         <!-- Header controls -->
         <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
             <Label Text="Trip Simulation" FontAttributes="Bold" FontSize="20" Grid.ColumnSpan="2"/>
-
-            <HorizontalStackLayout Grid.Column="2" Spacing="6">
-                <Label Text="Step (m)" VerticalOptions="Center" />
-                <Entry WidthRequest="80" Keyboard="Numeric"
-                       Text="{Binding Step_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
-            </HorizontalStackLayout>
-
-            <HorizontalStackLayout Grid.Column="3" Spacing="6">
-                <Label Text="Init SABP (kPa)" VerticalOptions="Center" />
-                <Entry WidthRequest="110" Keyboard="Numeric"
-                       Text="{Binding InitialSABP_kPa, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
-            </HorizontalStackLayout>
         </Grid>
 
         <!-- Validation banner -->

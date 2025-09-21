@@ -14,7 +14,6 @@
 
             <!-- Your converters live in the SAME dictionary -->
             <converters:BoolToColorConverter x:Key="BoolToColorConverter" />
-            <converters:SectionLengthConverter x:Key="SectionLengthConverter" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>
