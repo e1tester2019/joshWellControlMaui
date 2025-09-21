@@ -14,7 +14,7 @@ public partial class AnnulusPage : ContentPage
 	{
 		InitializeComponent();
 	}
-	public AnnulusPage(AllViewModels.AnnulusViewModel vm)
+	public AnnulusPage(AnnulusViewModel vm)
 	{
 		InitializeComponent();
 		BindingContext = vm;

@@ -12,6 +12,8 @@ public partial class Models
 		[ObservableProperty] private double outerDiameter_mm;
 		[ObservableProperty] private double innerDiameter_mm;
 		[ObservableProperty] private double length_m;
+		
+		public double Capacity_m3perm => Math.Pow(InnerDiameter_mm, 2) * 0.0007854 / 1000;
 	}
 
 	public sealed partial class DrillStringSection : ObservableObject
@@ -71,29 +73,13 @@ public partial class Models
 		public ObservableCollection<GradientPoint> Frac { get; } = new();
 	}
 
-	public sealed class SlugPlan
-	{
-		public double Density_kgpm3 { get; set; }
-		public double TotalVolume_m3 { get; set; }
-		public double PlaceAtMD_m { get; set; } // where you “load” the slug in string
-	}
-
 	public sealed class BackfillPlan
 	{
 		public double FixedVolume_m3 { get; set; }
 		public double BackfillDensity_kgpm3 { get; set; } // for the fixed-volume phase
 		public bool SwitchToBaseAfterFixed { get; set; } = true;
 	}
-
-	public sealed class TripSettings
-	{
-		public double StartMD_m { get; set; }
-		public double EndMD_m { get; set; } // usually 0
-		public double Step_m { get; set; } = 2.0;
-		public double BaseMudDensity_kgpm3 { get; set; }
-		public double InitialSABP_kPa { get; set; } // starting choke target
-		public bool HoldSABPConstant { get; set; } = true; // else follow model feedback later
-	}
+	
 	
 	public sealed class TripInputs
 	{

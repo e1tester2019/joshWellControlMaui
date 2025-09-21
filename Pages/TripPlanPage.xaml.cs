@@ -15,7 +15,7 @@ public partial class TripPlanPage : ContentPage
 		InitializeComponent();
 	}
 	
-	public TripPlanPage(AllViewModels.TripPlanViewModel vm)
+	public TripPlanPage(TripPlanViewModel vm)
 	{
 		InitializeComponent();
 		BindingContext = vm;

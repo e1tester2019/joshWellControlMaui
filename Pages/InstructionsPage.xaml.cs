@@ -15,7 +15,7 @@ public partial class InstructionsPage : ContentPage
 		InitializeComponent();
 	}
 	
-	public InstructionsPage(AllViewModels.InstructionsViewModel vm)
+	public InstructionsPage(InstructionsViewModel vm)
 	{
 		InitializeComponent();
 		BindingContext = vm;

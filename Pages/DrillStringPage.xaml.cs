@@ -15,7 +15,7 @@ public partial class DrillStringPage : ContentPage
 		InitializeComponent();
 	}
 	
-	public DrillStringPage(AllViewModels.DrillStringViewModel vm)
+	public DrillStringPage(DrillStringViewModel vm)
 	{
 		InitializeComponent();
 		BindingContext = vm;

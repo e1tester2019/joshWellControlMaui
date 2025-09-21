@@ -12,9 +12,9 @@ public sealed class ProjectState
 	public Models.PressureWindow Window { get; } = new();  // pore/frac curves
 
 	// Trip plan inputs (bind in UI)
-	public Models.SlugPlan Slug { get; } = new();
+	public SlugPlan Slug { get; } = new();
 	public Models.BackfillPlan Backfill { get; } = new();
-	public Models.TripSettings Settings { get; } = new();
+	public TripSettings Settings { get; } = new();
 
 	// Swab settings (we decided to use SwabInput directly)
 	public Models.SwabInput Swab { get; } = new();

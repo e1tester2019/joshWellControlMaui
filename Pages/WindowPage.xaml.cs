@@ -15,7 +15,7 @@ public partial class WindowPage : ContentPage
 		InitializeComponent();
 	}
 	
-	public WindowPage(AllViewModels.WindowViewModel vm)
+	public WindowPage(WindowViewModel vm)
 	{
 		InitializeComponent();
 		BindingContext = vm;

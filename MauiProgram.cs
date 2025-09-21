@@ -28,6 +28,8 @@ public static class MauiProgram
         // Shared state (single source of truth)
         // -----------------------------
         builder.Services.AddSingleton<ProjectState>();
+        builder.Services.AddSingleton<DefaultsService>();
+
 
         // -----------------------------
         // Core domain services
@@ -52,20 +54,20 @@ public static class MauiProgram
                 sp.GetRequiredService<ITrajectoryService>(),
                 sp.GetRequiredService<ProjectState>()));
 
-        builder.Services.AddTransient<AllViewModels.DrillStringViewModel>(sp =>
-            new AllViewModels.DrillStringViewModel(sp.GetRequiredService<ProjectState>()));
+        builder.Services.AddTransient<DrillStringViewModel>(sp =>
+            new DrillStringViewModel(sp.GetRequiredService<ProjectState>()));
 
-        builder.Services.AddTransient<AllViewModels.AnnulusViewModel>(sp =>
-            new AllViewModels.AnnulusViewModel(sp.GetRequiredService<ProjectState>()));
+        builder.Services.AddTransient<AnnulusViewModel>(sp =>
+            new AnnulusViewModel(sp.GetRequiredService<ProjectState>()));
 
-        builder.Services.AddTransient<AllViewModels.WindowViewModel>(sp =>
-            new AllViewModels.WindowViewModel(sp.GetRequiredService<ProjectState>()));
+        builder.Services.AddTransient<WindowViewModel>(sp =>
+            new WindowViewModel(sp.GetRequiredService<ProjectState>()));
 
-        builder.Services.AddTransient<AllViewModels.TripPlanViewModel>(sp =>
-            new AllViewModels.TripPlanViewModel(sp.GetRequiredService<ProjectState>()));
+        builder.Services.AddTransient<TripPlanViewModel>(sp =>
+            new TripPlanViewModel(sp.GetRequiredService<ProjectState>()));
 
-        builder.Services.AddTransient<AllViewModels.SwabViewModel>(sp =>
-            new AllViewModels.SwabViewModel(
+        builder.Services.AddTransient<SwabViewModel>(sp =>
+            new SwabViewModel(
                 sp.GetRequiredService<ISwabEstimatorService>(),
                 sp.GetRequiredService<IGeometryService>(),
                 sp.GetRequiredService<ITrajectoryService>(),
@@ -76,8 +78,8 @@ public static class MauiProgram
                 sp.GetRequiredService<INumericalTripModelService>(),
                 sp.GetRequiredService<ProjectState>()));
 
-        builder.Services.AddTransient<AllViewModels.InstructionsViewModel>(sp =>
-            new AllViewModels.InstructionsViewModel(
+        builder.Services.AddTransient<InstructionsViewModel>(sp =>
+            new InstructionsViewModel(
                 sp.GetRequiredService<IInstructionBuilderService>(),
                 sp.GetRequiredService<ProjectState>(),
                 sp.GetRequiredService<INumericalTripModelService>()));
@@ -94,6 +96,16 @@ public static class MauiProgram
         builder.Services.AddTransient<InstructionsPage>();
         builder.Services.AddTransient<SwabPage>();
 
-        return builder.Build();
+        
+        var app = builder.Build();
+        // Now seed defaults using the SAME container the app will use
+        using (var scope = app.Services.CreateScope())
+        {
+            var defaults = scope.ServiceProvider.GetRequiredService<DefaultsService>();
+            var state    = scope.ServiceProvider.GetRequiredService<ProjectState>();
+            defaults.Apply(state);
+        }
+        
+        return app;
     }
 }

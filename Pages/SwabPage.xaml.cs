@@ -15,7 +15,7 @@ public partial class SwabPage : ContentPage
 		InitializeComponent();
 	}
 	
-	public SwabPage(AllViewModels.SwabViewModel vm)
+	public SwabPage(SwabViewModel vm)
 	{
 		InitializeComponent();
 		BindingContext = vm;

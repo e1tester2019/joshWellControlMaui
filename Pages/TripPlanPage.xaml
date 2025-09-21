@@ -4,6 +4,7 @@
     x:Name="RootPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:models="clr-namespace:JoshWellControl.Models"
     Title="Trip Plan">
 
     <ContentPage.ToolbarItems>
@@ -23,31 +24,51 @@
 
             <!-- Base / Global -->
             <Frame Padding="12" CornerRadius="12" HasShadow="False">
-	            <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+	            <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
                     <Label Grid.ColumnSpan="3" Text="Base Mud / Global" FontAttributes="Bold" FontSize="18" />
 
                     <Label Grid.Row="1" Text="Base ρ (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding BaseMudDensity_kgpm3, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+                           Text="{Binding BaseMudDensity_kgpm3, Mode=TwoWay}" />
+                    <Label Grid.Row="1" Grid.Column="2" Text="Crack Floats Pressure (kPa)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
+                           Text="{Binding CrackFloatsPressure_kPa, Mode=TwoWay}" />
+                    
+                    <Label Grid.Row="2" Text="Desired Overkill (kg/m³)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding DesiredOverKillDensity_kgpm3, Mode=TwoWay}" />
+                    <Label Grid.Row="2" Grid.Column="2" Text="Pore Pressure + OK (kg/m3)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="2" Grid.Column="3" Keyboard="Numeric"
+                           Text="{Binding PorePressurePlusOverKillDensity_kgpm3, Mode=TwoWay}" />
                 </Grid>
             </Frame>
 
             <!-- Slug -->
             <Frame Padding="12" CornerRadius="12" HasShadow="False">
-                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
                     <Label Grid.ColumnSpan="3" Text="Slug" FontAttributes="Bold" FontSize="18" />
-
-                    <Label Grid.Row="1" Text="Density (kg/m³)" VerticalOptions="Center"/>
+                    
+                    <Label Grid.Row="1" Grid.Column="0" Text="Place at MD (m)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding SlugDensity_kgpm3, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+                           Text="{Binding SlugPlaceAtMD_m, Mode=TwoWay}" />
+                    <Label Grid.Row="1" Grid.Column="2" Text="Place at TVD (m)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
+                           Text="{Binding SlugPlaceAtTVD_m, Mode=TwoWay}" />
 
-                    <Label Grid.Row="2" Text="Total Volume (m³)" VerticalOptions="Center"/>
+                    <Label Grid.Row="2" Text="Density (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding SlugDensity_kgpm3, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+                    <Label Grid.Row="2" Grid.Column="2" Text="Total Volume (m³)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="2" Grid.Column="3" Keyboard="Numeric"
                            Text="{Binding SlugVolume_m3, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
-
-                    <Label Grid.Row="1" Grid.Column="2" Text="Place at MD (m)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="2" Grid.Column="2" Keyboard="Numeric"
-                           Text="{Binding SlugPlaceAtMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+                    
+                    <Label Grid.Row="3" Text="Kill Well Pressure (kPa)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="3" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding KillWellPressure_kPa, Mode=TwoWay}" />
+                    <Label Grid.Row="3" Grid.Column="2" Text="Kill Annular Pressure (kPa)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="3" Grid.Column="3" Keyboard="Numeric"
+                           Text="{Binding KillAnnularPressure_kPa, Mode=TwoWay}" />
+                    
                 </Grid>
             </Frame>
 
@@ -73,7 +94,7 @@
 
             <!-- Trip Settings -->
             <Frame Padding="12" CornerRadius="12" HasShadow="False">
-                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
                     <Label Grid.ColumnSpan="3" Text="Trip Settings" FontAttributes="Bold" FontSize="18" />
 
                     <Label Grid.Row="1" Text="Start MD (m)" VerticalOptions="Center"/>
@@ -81,7 +102,7 @@
                            Text="{Binding StartMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
 
                     <Label Grid.Row="1" Grid.Column="2" Text="End MD (m)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="1" Keyboard="Numeric"
+                    <Entry Grid.Row="1" Grid.Column="3" Grid.ColumnSpan="1" Keyboard="Numeric"
                            Text="{Binding EndMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
 
                     <Label Grid.Row="2" Text="Step (m)" VerticalOptions="Center"/>
@@ -89,7 +110,7 @@
                            Text="{Binding Step_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
 
                     <Label Grid.Row="2" Grid.Column="2" Text="Initial SABP (kPa)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="2" Grid.Column="2" Keyboard="Numeric"
+                    <Entry Grid.Row="2" Grid.Column="3" Keyboard="Numeric"
                            Text="{Binding InitialSABP_kPa, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
                 </Grid>
             </Frame>
