@@ -1,16 +1,17 @@
 using System;
 using System.Collections.Generic;
+using JoshWellControl.Models;
 
 namespace JoshWellControl.Services;
 public enum RheologyModel { PowerLaw, Bingham }
 
-public sealed class SwabInput
+public sealed class SwabInputService
 {
     // Common
     public double Rho_kgpm3 { get; set; }              // Mud density
     public double HoistSpeed_mps { get; set; }         // Pipe upward speed
     public double EccentricityFactor { get; set; } = 1.0; // 1.0..1.3 conservative bump
-    public RheologyModel Model { get; set; } = RheologyModel.PowerLaw;
+    public SwabModelType Model { get; set; } = SwabModelType.PowerLawApprox;
 
     // Power-Law: tau = K * (gamma)^n
     public double? PL_K_Pa_s_n { get; set; }           // Consistency K [Pa·s^n]
@@ -65,22 +66,22 @@ public sealed class LambdaTvd : ITrajectorySampler
 
 public interface ISwabEstimatorService
 {
-    SwabEstimate Estimate(SwabInput input, IGeometryService geom, ITrajectorySampler? traj = null);
+    SwabEstimate Estimate(SwabInputService input, IGeometryService geom, ITrajectorySampler? traj = null);
 }
 
 public sealed class SwabEstimatorService : ISwabEstimatorService
 {
     private const double G = 9.80665;
 
-    public SwabEstimate Estimate(SwabInput input, IGeometryService geom, ITrajectorySampler? traj = null)
+    public SwabEstimate Estimate(SwabInputService input, IGeometryService geom, ITrajectorySampler? traj = null)
     {
         Validate(input);
 
         // Resolve rheology to Power-Law K, n
         (double K, double n) = input.Model switch
         {
-            RheologyModel.PowerLaw => (input.PL_K_Pa_s_n!.Value, input.PL_n!.Value),
-            RheologyModel.Bingham  => ToEquivalentPL(input, geom), // uses local Va/Dh at mid-path
+            SwabModelType.PowerLawApprox => (input.PL_K_Pa_s_n!.Value, input.PL_n!.Value),
+            SwabModelType.SimpleBingham  => ToEquivalentPL(input, geom), // uses local Va/Dh at mid-path
             _ => throw new NotSupportedException()
         };
 
@@ -142,13 +143,13 @@ public sealed class SwabEstimatorService : ISwabEstimatorService
         };
     }
 
-    private static void Validate(SwabInput i)
+    private static void Validate(SwabInputService i)
     {
         if (i.Rho_kgpm3 <= 500 || i.Rho_kgpm3 > 2000) throw new ArgumentException("Mud density (kg/m³) out of typical range.");
         if (i.HoistSpeed_mps <= 0) throw new ArgumentException("Hoist speed must be > 0.");
         if (i.Step_m <= 0) throw new ArgumentException("Step must be > 0 (use Start/End order to control direction).");
 
-        if (i.Model == RheologyModel.PowerLaw)
+        if (i.Model == SwabModelType.PowerLawApprox)
         {
             if (i.PL_K_Pa_s_n is null || i.PL_n is null) throw new ArgumentException("Power-law requires K and n.");
             if (i.PL_K_Pa_s_n <= 0 || i.PL_n <= 0 || i.PL_n > 1.5) throw new ArgumentException("Check K>0 and 0<n<=1.5.");
@@ -179,7 +180,7 @@ public sealed class SwabEstimatorService : ISwabEstimatorService
     }
 
     // Convert Bingham to a local equivalent Power-Law at an effective shear rate band
-    private static (double K, double n) ToEquivalentPL(SwabInput i, IGeometryService geom)
+    private static (double K, double n) ToEquivalentPL(SwabInputService i, IGeometryService geom)
     {
         // Use geometry at mid-depth to estimate a representative shear rate
         double mdMid = 0.5 * (i.StartMD_m + i.EndMD_m);

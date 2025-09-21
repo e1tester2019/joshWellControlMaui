@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using JoshWellControl.Models;
 using JoshWellControl.Services;
+using SwabInput = JoshWellControl.Models.SwabInput;
 
 namespace JoshWellControl.ViewModels;
 
@@ -93,7 +94,7 @@ namespace JoshWellControl.ViewModels;
 			var sampler = new LambdaTvd(tvdOfMd);
 
 			// Build SwabInput (your estimator contract)
-			var input = new SwabInput
+			var input = new SwabInputService
 			{
 				Rho_kgpm3 = MudDensity_kgpm3,
 				HoistSpeed_mps = HoistSpeed_mps,
@@ -102,7 +103,7 @@ namespace JoshWellControl.ViewModels;
 				Step_m = Math.Max(0.5, _state.Settings.Step_m > 0 ? _state.Settings.Step_m : 2.0),
 				EccentricityFactor = EccentricityFactor,
 				SabpSafetyFactor = SabpSafetyFactor,
-				Model = IsPowerLaw ? RheologyModel.PowerLaw : RheologyModel.Bingham,
+				Model = IsPowerLaw ? SwabModelType.PowerLawApprox : SwabModelType.SimpleBingham,
 				PL_K_Pa_s_n = PL_K_Pa_s_n,
 				PL_n = PL_n,
 				BG_YieldStress_Pa = BG_YieldStress_Pa,

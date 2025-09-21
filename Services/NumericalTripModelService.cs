@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using JoshWellControl.Models;
+
 namespace JoshWellControl.Services
 {
 	public interface INumericalTripModelService
 	{
-		(bool ok, string message) ValidateInputs(Models.Models.TripInputs input);
-		IReadOnlyList<Models.Models.TripStep> Run(Models.Models.TripInputs input);
+		(bool ok, string message) ValidateInputs(TripInputs input);
+		IReadOnlyList<TripStep> Run(TripInputs input);
 	}
 
     public sealed class NumericalTripModelService : INumericalTripModelService
@@ -24,7 +26,7 @@ namespace JoshWellControl.Services
 
         // ------------------- Public API -------------------
 
-        public (bool ok, string message) ValidateInputs(Models.Models.TripInputs input)
+        public (bool ok, string message) ValidateInputs(TripInputs input)
         {
             if (input.Surveys is null || input.Surveys.Count < 1)
                 return (false, "No surveys provided.");
@@ -54,7 +56,7 @@ namespace JoshWellControl.Services
             return (true, "OK");
         }
 
-        public IReadOnlyList<Models.Models.TripStep> Run(Models.Models.TripInputs input)
+        public IReadOnlyList<TripStep> Run(TripInputs input)
         {
             var (ok, msg) = ValidateInputs(input);
             if (!ok) throw new ArgumentException(msg);
@@ -90,7 +92,7 @@ namespace JoshWellControl.Services
             double shoeMD = input.Annulus.Min(a => a.FromMD_m);
             double shoeTVD = tvdOfMd(shoeMD);
 
-            var results = new List<Models.Models.TripStep>(capacity: (int)Math.Ceiling((bitMD - input.Settings.EndMD_m) / step) + 2);
+            var results = new List<TripStep>(capacity: (int)Math.Ceiling((bitMD - input.Settings.EndMD_m) / step) + 2);
 
             // Main loop: pull up by "step" until EndMD
             while (bitMD > input.Settings.EndMD_m + 1e-9)
@@ -129,7 +131,7 @@ namespace JoshWellControl.Services
 
                 var (slugTop, slugBot) = stringStack.CurrentSlugMDSpan(nextMD);
 
-                results.Add(new Models.Models.TripStep
+                results.Add(new TripStep
                 {
                     BitMD_m = nextMD,
                     BitTVD_m = bitTVD,

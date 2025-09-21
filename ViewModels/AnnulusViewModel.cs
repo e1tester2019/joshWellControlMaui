@@ -7,8 +7,8 @@ namespace JoshWellControl.ViewModels;
 
 public sealed partial class AnnulusViewModel : ObservableObject
 	{
-		[ObservableProperty] private ObservableCollection<Models.Models.AnnulusSection> sections = new();
-		[ObservableProperty] private Models.Models.AnnulusSection? selected;
+		[ObservableProperty] private ObservableCollection<AnnulusSection> sections = new();
+		[ObservableProperty] private AnnulusSection? selected;
 		
 		private readonly ProjectState _state;
 
@@ -23,7 +23,7 @@ public sealed partial class AnnulusViewModel : ObservableObject
 		{
 			double from = Sections.Count == 0 ? 0.0 : Sections[^1].ToMD_m;
 			double to = from + 200.0; // default ~ one casing joint span, tweak as you like
-			Sections.Add(new Models.Models.AnnulusSection
+			Sections.Add(new AnnulusSection
 			{
 				Name = "Open Hole",
 				FromMD_m = from,
@@ -42,7 +42,7 @@ public sealed partial class AnnulusViewModel : ObservableObject
 		}
 
 		[RelayCommand]
-		private void DeleteRow(Models.Models.AnnulusSection? row)
+		private void DeleteRow(AnnulusSection? row)
 		{
 			if (row is null) return;
 			Sections.Remove(row);
@@ -50,7 +50,7 @@ public sealed partial class AnnulusViewModel : ObservableObject
 		}
 
 		[RelayCommand]
-		private void MoveUp(Models.Models.AnnulusSection? row)
+		private void MoveUp(AnnulusSection? row)
 		{
 			if (row is null) return;
 			int i = Sections.IndexOf(row);
@@ -58,7 +58,7 @@ public sealed partial class AnnulusViewModel : ObservableObject
 		}
 
 		[RelayCommand]
-		private void MoveDown(Models.Models.AnnulusSection? row)
+		private void MoveDown(AnnulusSection? row)
 		{
 			if (row is null) return;
 			int i = Sections.IndexOf(row);
@@ -76,18 +76,23 @@ public sealed partial class AnnulusViewModel : ObservableObject
 		[RelayCommand]
 		private void Normalize()
 		{
-			// Ensure strictly increasing, non-overlapping, and clamp lengths to >= minimal epsilon
 			SortByFromMd();
+
 			for (int i = 0; i < Sections.Count; i++)
 			{
 				var s = Sections[i];
+
 				if (s.ToMD_m <= s.FromMD_m)
 					s.ToMD_m = s.FromMD_m + 1.0;
 
 				if (i < Sections.Count - 1 && Sections[i + 1].FromMD_m < s.ToMD_m)
 					Sections[i + 1].FromMD_m = s.ToMD_m;
-			}
+				
+				if (i < Sections.Count - 1 && Sections[i + 1].FromMD_m > s.ToMD_m)
+					s.ToMD_m = Sections[i + 1].FromMD_m;
 
-			OnPropertyChanged(nameof(Sections));
+				// If you mirror MD span into Tubular.Length_m:
+				s.Length_m = s.ToMD_m - s.FromMD_m; // this will also trigger Length_m via the handler
+			}
 		}
 	}

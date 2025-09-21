@@ -16,15 +16,18 @@
     <Grid Padding="12" RowDefinitions="Auto,*,Auto" RowSpacing="10">
 
         <!-- Header -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,*,*,*,*,*,Auto" Padding="0,0,0,6">
-            <Label Text="From MD (m)" FontAttributes="Bold"/>
-            <Label Grid.Column="1" Text="To MD (m)" FontAttributes="Bold"/>
-            <Label Grid.Column="2" Text="OD (mm)" FontAttributes="Bold"/>
-            <Label Grid.Column="3" Text="ID (mm)" FontAttributes="Bold"/>
-            <Label Grid.Column="4" Text="Name" FontAttributes="Bold"/>
-            <Label Grid.Column="5" Text="Len (m)" FontAttributes="Bold" />
+        <Frame Padding="12" CornerRadius="12" HasShadow="False">
+            <Grid Grid.Row="0" ColumnDefinitions="*,*,*,*,*,*,*">
+                <Label Text="From MD (m)" FontAttributes="Bold" HorizontalTextAlignment="Center"/>
+                <Label Grid.Column="1" Text="To MD (m)" FontAttributes="Bold" HorizontalTextAlignment="Center"/>
+                <Label Grid.Column="2" Text="OD (mm)" FontAttributes="Bold" HorizontalTextAlignment="Center"/>
+                <Label Grid.Column="3" Text="ID (mm)" FontAttributes="Bold" HorizontalTextAlignment="Center"/>
+                <Label Grid.Column="4" Text="Name" FontAttributes="Bold" HorizontalTextAlignment="Center"/>
+                <Label Grid.Column="5" Text="Len (m)" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+    
+            </Grid>
+        </Frame>
 
-        </Grid>
         <!-- Rows -->
         <CollectionView Grid.Row="1"
                         ItemsSource="{Binding Sections}"
@@ -39,25 +42,32 @@
                                            CommandParameter="{Binding .}" />
                             </SwipeItems>
                         </SwipeView.RightItems>
-                        <Grid ColumnDefinitions="*,*,*,*,*,*,Auto" ColumnSpacing="8" Padding="0,6">
+                        <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                            <Grid ColumnDefinitions="*,*,*,*,*,*,*" ColumnSpacing="8" Padding="0,6">
                             <!-- From MD -->
                             <Entry Keyboard="Numeric"
+                                   HorizontalTextAlignment="Center"
                                    ReturnType="Done"
                                    Text="{Binding FromMD_m, Mode=TwoWay}"
                                    ReturnCommand="{Binding BindingContext.NormalizeCommand, Source={x:Reference RootPage}}"/>
                             <!-- To MD -->
                             <Entry Grid.Column="1" Keyboard="Numeric"
                                    Text="{Binding ToMD_m, Mode=TwoWay}"
+                                   HorizontalTextAlignment="Center"
                                    ReturnType="Done"
                                    ReturnCommand="{Binding BindingContext.NormalizeCommand, Source={x:Reference RootPage}}"/>
                             <!-- OD -->
                             <Entry Grid.Column="2" Keyboard="Numeric"
-                                   Text="{Binding Tubular.OuterDiameter_mm, Mode=TwoWay, StringFormat='{}{0:F1}'}"/>
+                                   HorizontalTextAlignment="Center"
+                                   Text="{Binding Tubular.OuterDiameter_mm, Mode=TwoWay}"/>
                             <!-- ID -->
                             <Entry Grid.Column="3" Keyboard="Numeric"
-                                   Text="{Binding Tubular.InnerDiameter_mm, Mode=TwoWay, StringFormat='{}{0:F1}'}"/>
+                                   HorizontalTextAlignment="Center"
+                                   Text="{Binding Tubular.InnerDiameter_mm, Mode=TwoWay}"/>
                             <!-- Name -->
-                            <Entry Grid.Column="4" Text="{Binding Tubular.Name, Mode=TwoWay}" />
+                            <Entry Grid.Column="4" 
+                                   Text="{Binding Tubular.Name, Mode=TwoWay}"
+                                   HorizontalTextAlignment="Center"/>
                             <!-- Length (read-only calc) -->
                             <Label Grid.Column="5" HorizontalTextAlignment="End"
                                    Text="{Binding Length_m, StringFormat='{}{0:F2}'}"
@@ -75,6 +85,7 @@
                                         CommandParameter="{Binding .}"/>
                             </HorizontalStackLayout>
                         </Grid>
+                        </Frame>
                     </SwipeView>
                 </DataTemplate>
             </CollectionView.ItemTemplate>

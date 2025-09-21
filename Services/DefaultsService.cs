@@ -20,11 +20,11 @@ public sealed class DefaultsService
     {
         // DRILL STRING (0–5000 m, OD 101.6 mm, ID 80.3 mm)
         state.DrillString.Clear();
-        state.DrillString.Add(new Models.Models.DrillStringSection
+        state.DrillString.Add(new DrillStringSection
         {
             FromMD_m = 0,
             ToMD_m = 5100,
-            Tubular = new Models.Models.Tubular
+            Tubular = new Tubular
             {
                 Name = "DP",
                 OuterDiameter_mm = 114.3,
@@ -42,14 +42,12 @@ public sealed class DefaultsService
 
         // ANNULUS (casing 0–620; open hole 620–5000)
         state.Annulus.Clear();
-        state.Annulus.Add(new Models.Models.AnnulusSection { FromMD_m = 0,   ToMD_m = 620,  HoleOrCasingOD_mm = 161.7, Name = "Casing" });
-        state.Annulus.Add(new Models.Models.AnnulusSection { FromMD_m = 620, ToMD_m = 5100, HoleOrCasingOD_mm = 159.0, Name = "Open Hole" });
+        state.Annulus.Add(new AnnulusSection { FromMD_m = 0,   ToMD_m = 620,  HoleOrCasingOD_mm = 161.7, Name = "Casing" });
+        state.Annulus.Add(new AnnulusSection { FromMD_m = 620, ToMD_m = 5100, HoleOrCasingOD_mm = 159.0, Name = "Open Hole" });
 
         // WINDOW (pore/frac at lateral TVD)
-        state.Window.Pore.Clear();
-        state.Window.Frac.Clear();
-        state.Window.Pore.Add(new Models.Models.GradientPoint { TVD_m = 3223, Gradient_kgpm3perm = 1500 });
-        state.Window.Frac.Add(new Models.Models.GradientPoint { TVD_m = 3223, Gradient_kgpm3perm = 2000 });
+        state.Window.Pore = new GradientPoint { TVD_m = 3223, Gradient_kgpm3perm = 1500 };
+        state.Window.Frac = new GradientPoint { TVD_m = 3223, Gradient_kgpm3perm = 2000 };
         
         // TRIP SETTINGS
         state.Settings.StartMD_m     = 5000;
@@ -59,7 +57,7 @@ public sealed class DefaultsService
         state.Settings.CrackFloatsPressure_kPa = 1250;
         state.Settings.BaseMudDensity_kgpm3 = 1315;
         state.Settings.DesiredOverKillDensity_kgpm3 = 30;
-        state.Settings.PorePressurePlusOverKill_kgpm3 = (state.Window.Pore.FirstOrDefault()?.Gradient_kgpm3perm ?? 0) + state.Settings.DesiredOverKillDensity_kgpm3;
+        state.Settings.PorePressurePlusOverKill_kgpm3 = (state.Window.Pore?.Gradient_kgpm3perm ?? 0) + state.Settings.DesiredOverKillDensity_kgpm3;
 
         // TRIP PLAN defaults (slug & backfill)
         // SLUG

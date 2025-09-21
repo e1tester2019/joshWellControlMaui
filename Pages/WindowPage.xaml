@@ -5,119 +5,54 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:conv="clr-namespace:JoshWellControl.Converters"
-    Title="Pore / Frac Window">
+    xmlns:vm="clr-namespace:JoshWellControl.ViewModels"
+    Title="Pore / Frac Window"
+    x:DataType="vm:WindowViewModel">
+	
+	<ContentPage.ToolbarItems>
+		<ToolbarItem Text="Apply"
+		             Priority="0" Order="Primary"
+		             Command="{Binding ApplyCommand}" />
+		<ToolbarItem Text="Defaults"
+		             Priority="1" Order="Secondary"
+		             Command="{Binding DefaultsCommand}" />
+	</ContentPage.ToolbarItems>
+	
+	<ScrollView>
+		<VerticalStackLayout Padding="12" Spacing="14">
+			
+			<Frame Padding="12" CornerRadius="12" HasShadow="False">
+				<Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+					<Label Grid.ColumnSpan="3" Text="Pore Pressure" FontAttributes="Bold" FontSize="18" />
 
-    <ContentPage.Resources>
-        <ResourceDictionary>
-            <conv:NullToBoolConverter x:Key="NullToBoolConverter" />
-        </ResourceDictionary>
-    </ContentPage.Resources>
+					<Label Grid.Row="1" Text="Pore Pressure as Density (kg/m3) " VerticalOptions="Center"/>
+					<Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+					       Text="{Binding Pore.Gradient_kgpm3perm, Mode=TwoWay}" />
+					<Label Grid.Row="1" Grid.Column="2" Text="True Vertical Depth (m)" VerticalOptions="Center"/>
+					<Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
+					       Text="{Binding Pore.TVD_m, Mode=TwoWay}" />
+				</Grid>
+			</Frame>
+			
+			<Frame Padding="12" CornerRadius="12" HasShadow="False">
+				<Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+					<Label Grid.ColumnSpan="3" Text="Frac Pressure" FontAttributes="Bold" FontSize="18" />
 
-    <Grid Padding="12" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+					<Label Grid.Row="1" Text="Frac Pressure as Density (kg/m3) " VerticalOptions="Center"/>
+					<Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+					       Text="{Binding Frac.Gradient_kgpm3perm, Mode=TwoWay}" />
+					<Label Grid.Row="1" Grid.Column="2" Text="True Vertical Depth (m)" VerticalOptions="Center"/>
+					<Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
+					       Text="{Binding Frac.TVD_m, Mode=TwoWay}" />
+				</Grid>
+			</Frame>
+			
+			<!-- Footer -->
+			<Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+				<Label Text="Tip: Some meaningful instructions go here."
+				       Opacity="0.6" />
+			</Grid>
+		</VerticalStackLayout>
 
-        <!-- Toolbar row (two groups: Pore and Frac) -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,*" ColumnSpacing="20">
-
-            <!-- Pore controls -->
-            <HorizontalStackLayout Spacing="8">
-                <Label Text="Pore" FontAttributes="Bold" FontSize="18" VerticalOptions="Center"/>
-                <Button Text="Add" Command="{Binding AddPoreCommand}" />
-                <Button Text="Sort" Command="{Binding SortPoreCommand}" />
-                <Button Text="Delete Sel."
-                        Command="{Binding DeleteSelectedPoreCommand}"
-                        IsEnabled="{Binding SelectedPore, Converter={StaticResource NullToBoolConverter}}"/>
-            </HorizontalStackLayout>
-
-            <!-- Frac controls -->
-            <HorizontalStackLayout Grid.Column="1" Spacing="8">
-                <Label Text="Frac" FontAttributes="Bold" FontSize="18" VerticalOptions="Center"/>
-                <Button Text="Add" Command="{Binding AddFracCommand}" />
-                <Button Text="Sort" Command="{Binding SortFracCommand}" />
-                <Button Text="Delete Sel."
-                        Command="{Binding DeleteSelectedFracCommand}"
-                        IsEnabled="{Binding SelectedFrac, Converter={StaticResource NullToBoolConverter}}"/>
-            </HorizontalStackLayout>
-
-        </Grid>
-
-        <!-- Two editable lists side-by-side -->
-        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="20">
-
-            <!-- Pore list -->
-            <Grid RowDefinitions="Auto,*" ColumnDefinitions="*,*" ColumnSpacing="8">
-                <!-- Header -->
-                <Grid ColumnDefinitions="*,*" Padding="0,0,0,6">
-                    <Label Text="TVD (m)" FontAttributes="Bold"/>
-                    <Label Grid.Column="1" Text="Gradient (kg/m³)" FontAttributes="Bold"/>
-                </Grid>
-                <!-- Rows -->
-                <CollectionView Grid.Row="1"
-                                ItemsSource="{Binding Pore}"
-                                SelectionMode="Single"
-                                SelectedItem="{Binding SelectedPore, Mode=TwoWay}">
-                    <CollectionView.ItemTemplate>
-                        <DataTemplate>
-                            <Grid ColumnDefinitions="*,*,Auto,Auto" ColumnSpacing="8" Padding="0,4">
-                                <Entry Keyboard="Numeric"
-                                       Text="{Binding TVD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}"
-                                       ReturnType="Done"
-                                       ReturnCommand="{Binding BindingContext.NormalizePoreCommand, Source={x:Reference RootPage}}"/>
-                                <Entry Grid.Column="1" Keyboard="Numeric"
-                                       Text="{Binding Gradient_kgpm3perm, Mode=TwoWay, StringFormat='{}{0:F0}'}"/>
-                                <Button Grid.Column="2" Text="↑" Padding="6,0"
-                                        Command="{Binding BindingContext.MovePoreUpCommand, Source={x:Reference RootPage}}"
-                                        CommandParameter="{Binding .}" />
-                                <Button Grid.Column="3" Text="↓" Padding="6,0"
-                                        Command="{Binding BindingContext.MovePoreDownCommand, Source={x:Reference RootPage}}"
-                                        CommandParameter="{Binding .}" />
-                            </Grid>
-                        </DataTemplate>
-                    </CollectionView.ItemTemplate>
-                </CollectionView>
-            </Grid>
-
-            <!-- Frac list -->
-            <Grid Grid.Column="1" RowDefinitions="Auto,*" ColumnDefinitions="*,*" ColumnSpacing="8">
-                <!-- Header -->
-                <Grid ColumnDefinitions="*,*" Padding="0,0,0,6">
-                    <Label Text="TVD (m)" FontAttributes="Bold"/>
-                    <Label Grid.Column="1" Text="Gradient (kg/m³)" FontAttributes="Bold"/>
-                </Grid>
-                <!-- Rows -->
-                <CollectionView Grid.Row="1"
-                                ItemsSource="{Binding Frac}"
-                                SelectionMode="Single"
-                                SelectedItem="{Binding SelectedFrac, Mode=TwoWay}">
-                    <CollectionView.ItemTemplate>
-                        <DataTemplate>
-                            <Grid ColumnDefinitions="*,*,Auto,Auto" ColumnSpacing="8" Padding="0,4">
-                                <Entry Keyboard="Numeric"
-                                       Text="{Binding TVD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}"
-                                       ReturnType="Done"
-                                       ReturnCommand="{Binding BindingContext.NormalizeFracCommand, Source={x:Reference RootPage}}"/>
-                                <Entry Grid.Column="1" Keyboard="Numeric"
-                                       Text="{Binding Gradient_kgpm3perm, Mode=TwoWay, StringFormat='{}{0:F0}'}"/>
-                                <Button Grid.Column="2" Text="↑" Padding="6,0"
-                                        Command="{Binding BindingContext.MoveFracUpCommand, Source={x:Reference RootPage}}"
-                                        CommandParameter="{Binding .}" />
-                                <Button Grid.Column="3" Text="↓" Padding="6,0"
-                                        Command="{Binding BindingContext.MoveFracDownCommand, Source={x:Reference RootPage}}"
-                                        CommandParameter="{Binding .}" />
-                            </Grid>
-                        </DataTemplate>
-                    </CollectionView.ItemTemplate>
-                </CollectionView>
-            </Grid>
-
-        </Grid>
-
-        <!-- Footer -->
-        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-            <Label Text="Tip: keep TVD strictly increasing. Use 'Sort' then 'Normalize' after bulk edits."
-                   Opacity="0.6" />
-            <Button Grid.Column="1" Text="Normalize Pore" Command="{Binding NormalizePoreCommand}" />
-            <Button Grid.Column="2" Text="Normalize Frac" Command="{Binding NormalizeFracCommand}" />
-        </Grid>
-
-    </Grid>
+    </ScrollView>
 </ContentPage>

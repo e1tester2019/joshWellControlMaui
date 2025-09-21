@@ -1,4 +1,5 @@
 using JoshWellControl.Helpers;
+using JoshWellControl.Models;
 
 namespace JoshWellControl.Services;
 using System;
@@ -28,20 +29,20 @@ public interface IGeometryService
 	double LengthForAnnulusVolume_m(double mdStart, double volume_m3);
 
 	// Debug / query
-	Models.Models.DrillStringSection? DrillStringAt(double md);
-	Models.Models.AnnulusSection?     AnnulusAt(double md);
+	DrillStringSection? DrillStringAt(double md);
+	AnnulusSection?     AnnulusAt(double md);
 }
 
 public sealed class GeometryService : IGeometryService
 {
-    private readonly List<Models.Models.DrillStringSection> _ds;   // sorted, non-overlapping
-    private readonly List<Models.Models.AnnulusSection> _an;       // sorted, non-overlapping
+    private readonly List<DrillStringSection> _ds;   // sorted, non-overlapping
+    private readonly List<AnnulusSection> _an;       // sorted, non-overlapping
 
     // For fast binary search
     private readonly double[] _dsStarts, _dsEnds;
     private readonly double[] _anStarts, _anEnds;
 
-    public GeometryService(IEnumerable<Models.Models.DrillStringSection> drillString, IEnumerable<Models.Models.AnnulusSection> annulus)
+    public GeometryService(IEnumerable<DrillStringSection> drillString, IEnumerable<AnnulusSection> annulus)
     {
         if (drillString is null) throw new ArgumentNullException(nameof(drillString));
         if (annulus     is null) throw new ArgumentNullException(nameof(annulus));
@@ -104,8 +105,8 @@ public sealed class GeometryService : IGeometryService
     public double LengthForAnnulusVolume_m(double mdStart, double volume_m3)
         => LengthForVolume(mdStart, volume_m3, AnnulusArea_m2);
 
-    public Models.Models.DrillStringSection? DrillStringAt(double md) => GetDS(md);
-    public Models.Models.AnnulusSection?     AnnulusAt(double md)     => GetAN(md);
+    public DrillStringSection? DrillStringAt(double md) => GetDS(md);
+    public AnnulusSection?     AnnulusAt(double md)     => GetAN(md);
 
     // ---- Internals ----
 
@@ -115,13 +116,13 @@ public sealed class GeometryService : IGeometryService
         return Math.PI * 0.25 * diameter_m * diameter_m;
     }
 
-    private Models.Models.DrillStringSection? GetDS(double md)
+    private DrillStringSection? GetDS(double md)
     {
         int idx = Locate(_dsStarts, _dsEnds, md);
         return idx >= 0 ? _ds[idx] : null;
     }
 
-    private Models.Models.AnnulusSection? GetAN(double md)
+    private AnnulusSection? GetAN(double md)
     {
         int idx = Locate(_anStarts, _anEnds, md);
         return idx >= 0 ? _an[idx] : null;
@@ -144,7 +145,7 @@ public sealed class GeometryService : IGeometryService
         return -1;
     }
 
-    private static List<Models.Models.DrillStringSection> NormalizeDrillString(IEnumerable<Models.Models.DrillStringSection> input)
+    private static List<DrillStringSection> NormalizeDrillString(IEnumerable<DrillStringSection> input)
     {
         var list = input
             .OrderBy(s => s.FromMD_m)
@@ -169,7 +170,7 @@ public sealed class GeometryService : IGeometryService
         return list;
     }
 
-    private static List<Models.Models.AnnulusSection> NormalizeAnnulus(IEnumerable<Models.Models.AnnulusSection> input)
+    private static List<AnnulusSection> NormalizeAnnulus(IEnumerable<AnnulusSection> input)
     {
         var list = input
             .OrderBy(s => s.FromMD_m)
@@ -195,13 +196,13 @@ public sealed class GeometryService : IGeometryService
         // and vice-versa. In practice you may allow uncovered intervals (service returns 0 areas).
     }
 
-    private static Models.Models.DrillStringSection CloneDS(Models.Models.DrillStringSection s)
+    private static DrillStringSection CloneDS(DrillStringSection s)
     {
-        return new Models.Models.DrillStringSection
+        return new DrillStringSection
         {
             FromMD_m = s.FromMD_m,
             ToMD_m   = s.ToMD_m,
-            Tubular  = new Models.Models.Tubular
+            Tubular  = new Tubular
             {
                 Name = s.Tubular.Name,
                 OuterDiameter_mm = s.Tubular.OuterDiameter_mm,
@@ -211,9 +212,9 @@ public sealed class GeometryService : IGeometryService
         };
     }
 
-    private static Models.Models.AnnulusSection CloneAN(Models.Models.AnnulusSection s)
+    private static AnnulusSection CloneAN(AnnulusSection s)
     {
-        return new Models.Models.AnnulusSection
+        return new AnnulusSection
         {
             Name = s.Name,
             FromMD_m = s.FromMD_m,

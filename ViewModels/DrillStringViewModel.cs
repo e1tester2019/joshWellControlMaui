@@ -7,9 +7,9 @@ namespace JoshWellControl.ViewModels;
 
 	public sealed partial class DrillStringViewModel : ObservableObject
 	{
-		[ObservableProperty] private ObservableCollection<Models.Models.DrillStringSection> sections = new();
+		[ObservableProperty] private ObservableCollection<DrillStringSection> sections = new();
 		[ObservableProperty] private double totalLength_m;
-		[ObservableProperty] private Models.Models.DrillStringSection? selected;
+		[ObservableProperty] private DrillStringSection? selected;
 		
 		private readonly ProjectState _state;
 
@@ -21,7 +21,7 @@ namespace JoshWellControl.ViewModels;
 		
 
 		[RelayCommand]
-		private void RemoveSection(Models.Models.DrillStringSection s)
+		private void RemoveSection(DrillStringSection s)
 		{
 			Sections.Remove(s);
 			RecalcTotal();
@@ -46,11 +46,11 @@ namespace JoshWellControl.ViewModels;
 		{
 			double from = Sections.Count == 0 ? 0 : Sections[^1].ToMD_m;
 			double to = from + 90; // default ~ one stand
-			Sections.Add(new Models.Models.DrillStringSection
+			Sections.Add(new DrillStringSection
 			{
 				FromMD_m = from,
 				ToMD_m = to,
-				Tubular = new Models.Models.Tubular
+				Tubular = new Tubular
 					{ Name = "DP", OuterDiameter_mm = 127, InnerDiameter_mm = 108, Length_m = to - from }
 			});
 			Normalize();
@@ -65,7 +65,7 @@ namespace JoshWellControl.ViewModels;
 		}
 
 		[RelayCommand]
-		private void DeleteRow(Models.Models.DrillStringSection? row)
+		private void DeleteRow(DrillStringSection? row)
 		{
 			if (row is null) return;
 			Sections.Remove(row);
@@ -73,7 +73,7 @@ namespace JoshWellControl.ViewModels;
 		}
 
 		[RelayCommand]
-		private void MoveUp(Models.Models.DrillStringSection? row)
+		private void MoveUp(DrillStringSection? row)
 		{
 			if (row is null) return;
 			int i = Sections.IndexOf(row);
@@ -81,7 +81,7 @@ namespace JoshWellControl.ViewModels;
 		}
 
 		[RelayCommand]
-		private void MoveDown(Models.Models.DrillStringSection? row)
+		private void MoveDown(DrillStringSection? row)
 		{
 			if (row is null) return;
 			int i = Sections.IndexOf(row);
@@ -99,20 +99,23 @@ namespace JoshWellControl.ViewModels;
 		[RelayCommand]
 		private void Normalize()
 		{
-			// ensure non-overlap, strictly increasing, and keep Length_m consistent with MDs
 			SortByFromMd();
+
 			for (int i = 0; i < Sections.Count; i++)
 			{
 				var s = Sections[i];
-				if (s.ToMD_m <= s.FromMD_m)
-					s.ToMD_m = s.FromMD_m + 1; // minimal positive
-				s.Tubular.Length_m = s.ToMD_m - s.FromMD_m;
 
-				// prevent overlap with next
+				if (s.ToMD_m <= s.FromMD_m)
+					s.ToMD_m = s.FromMD_m + 1.0;
+
 				if (i < Sections.Count - 1 && Sections[i + 1].FromMD_m < s.ToMD_m)
 					Sections[i + 1].FromMD_m = s.ToMD_m;
-			}
+				
+				if (i < Sections.Count - 1 && Sections[i + 1].FromMD_m > s.ToMD_m)
+					s.ToMD_m = Sections[i + 1].FromMD_m;
 
-			OnPropertyChanged(nameof(Sections));
+				// If you mirror MD span into Tubular.Length_m:
+				s.Tubular.Length_m = s.ToMD_m - s.FromMD_m; // this will also trigger Length_m via the handler
+			}
 		}
 	}

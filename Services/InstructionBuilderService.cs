@@ -18,18 +18,18 @@ public interface IInstructionBuilderService
 	/// <param name="recommendedSABP_kPa">
 	/// Optional SABP hold target (e.g., from SwabEstimator). If null, uses steps' SABP average.
 	/// </param>
-	string Build(Models.Models.TripInputs inputs,
-		IReadOnlyList<Models.Models.TripStep> steps,
-		Models.Models.PressureWindow window,
+	string Build(TripInputs inputs,
+		IReadOnlyList<TripStep> steps,
+		PressureWindow window,
 		double standLength_m = 27.0,
 		double? recommendedSABP_kPa = null);
 
 	/// <summary>
 	/// Structured rows (good for grids or export).
 	/// </summary>
-	IReadOnlyList<InstructionRow> BuildRows(Models.Models.TripInputs inputs,
-		IReadOnlyList<Models.Models.TripStep> steps,
-		Models.Models.PressureWindow window,
+	IReadOnlyList<InstructionRow> BuildRows(TripInputs inputs,
+		IReadOnlyList<TripStep> steps,
+		PressureWindow window,
 		double standLength_m = 27.0,
 		double? recommendedSABP_kPa = null);
 }
@@ -49,9 +49,9 @@ public sealed class InstructionBuilderService : IInstructionBuilderService
     // 1 m3 = 6.2898 bbl (US)
     private const double M3_TO_BBL = 6.28981077;
 
-    public string Build(Models.Models.TripInputs inputs,
-                        IReadOnlyList<Models.Models.TripStep> steps,
-                        Models.Models.PressureWindow window,
+    public string Build(TripInputs inputs,
+                        IReadOnlyList<TripStep> steps,
+                        PressureWindow window,
                         double standLength_m = 27.0,
                         double? recommendedSABP_kPa = null)
     {
@@ -59,9 +59,9 @@ public sealed class InstructionBuilderService : IInstructionBuilderService
         return RenderText(inputs, rows, steps, window, standLength_m, recommendedSABP_kPa);
     }
 
-    public IReadOnlyList<InstructionRow> BuildRows(Models.Models.TripInputs inputs,
-                                                   IReadOnlyList<Models.Models.TripStep> steps,
-                                                   Models.Models.PressureWindow window,
+    public IReadOnlyList<InstructionRow> BuildRows(TripInputs inputs,
+                                                   IReadOnlyList<TripStep> steps,
+                                                   PressureWindow window,
                                                    double standLength_m = 27.0,
                                                    double? recommendedSABP_kPa = null)
     {
@@ -142,10 +142,10 @@ public sealed class InstructionBuilderService : IInstructionBuilderService
 
     // ----- helpers -----
 
-    private static string RenderText(Models.Models.TripInputs inputs,
+    private static string RenderText(TripInputs inputs,
                                      IReadOnlyList<InstructionRow> rows,
-                                     IReadOnlyList<Models.Models.TripStep> steps,
-                                     Models.Models.PressureWindow window,
+                                     IReadOnlyList<TripStep> steps,
+                                     PressureWindow window,
                                      double standLength_m,
                                      double? sabpTarget_kPa)
     {
@@ -182,7 +182,7 @@ public sealed class InstructionBuilderService : IInstructionBuilderService
     private static string Append(string notes, string addon)
         => string.IsNullOrEmpty(notes) ? addon : $"{notes}; {addon}";
 
-    private static void MarkBackfillSwitch(List<InstructionRow> rows, IReadOnlyList<Models.Models.TripStep> steps)
+    private static void MarkBackfillSwitch(List<InstructionRow> rows, IReadOnlyList<TripStep> steps)
     {
         if (steps.Count == 0) return;
 
@@ -209,7 +209,7 @@ public sealed class InstructionBuilderService : IInstructionBuilderService
         }
     }
 
-    private static string ShoeWarning(Models.Models.TripStep step, Models.Models.PressureWindow window)
+    private static string ShoeWarning(TripStep step, PressureWindow window)
     {
         // We compare ESD at shoe vs frac gradient curve.
         // Assumption: PressureWindow.GradientPoint.Gradient_kgpm3perm is an Equivalent Static Density
@@ -231,21 +231,10 @@ public sealed class InstructionBuilderService : IInstructionBuilderService
         return "";
     }
 
-    private static double InterpESD(IList<Models.Models.GradientPoint> pts, double tvd_m)
+    private static double InterpESD(GradientPoint pt, double tvd_m)
     {
-        if (pts == null || pts.Count == 0) return 0;
-        // ensure sorted by TVD
-        var arr = pts.OrderBy(p => p.TVD_m).ToArray();
-        if (tvd_m <= arr[0].TVD_m) return arr[0].Gradient_kgpm3perm;
-        if (tvd_m >= arr[^1].TVD_m) return arr[^1].Gradient_kgpm3perm;
-
-        int lo = 0, hi = arr.Length - 1;
-        while (hi - lo > 1)
-        {
-            int mid = (lo + hi) >> 1;
-            if (arr[mid].TVD_m <= tvd_m) lo = mid; else hi = mid;
-        }
-        double t = (tvd_m - arr[lo].TVD_m) / (arr[hi].TVD_m - arr[lo].TVD_m);
-        return arr[lo].Gradient_kgpm3perm + t * (arr[hi].Gradient_kgpm3perm - arr[lo].Gradient_kgpm3perm);
+        if (pt == null) return 0;
+        
+        return pt.Gradient_kgpm3perm * tvd_m;
     }
 }

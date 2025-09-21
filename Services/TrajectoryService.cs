@@ -8,9 +8,9 @@ using System.Linq;
 
 public interface ITrajectoryService
 {
-    IReadOnlyList<Models.Models.SurveyResult> Compute(IList<SurveyStation> surveys, double? vsReferenceAzimuth_deg = null);
+    IReadOnlyList<SurveyResult> Compute(IList<SurveyStation> surveys, double? vsReferenceAzimuth_deg = null);
     void ComputeTVD(IList<SurveyStation> surveys, double? vsReferenceAzimuth_deg = null);
-    Func<double, double> BuildTvdOfMd(IReadOnlyList<Models.Models.SurveyResult> results);
+    Func<double, double> BuildTvdOfMd(IReadOnlyList<SurveyResult> results);
     void ValidateSurveys(IList<SurveyStation> surveys);
 }
 
@@ -37,14 +37,14 @@ public sealed class TrajectoryService : ITrajectoryService
         }
     }
 
-    public IReadOnlyList<Models.Models.SurveyResult> Compute(IList<SurveyStation> surveys, double? vsReferenceAzimuth_deg = null)
+    public IReadOnlyList<SurveyResult> Compute(IList<SurveyStation> surveys, double? vsReferenceAzimuth_deg = null)
     {
         ValidateSurveys(surveys);
 
         double refAzi_deg = vsReferenceAzimuth_deg ?? FirstNonZeroAzimuthOrDefault(surveys);
         double refAzi_rad = NormalizeAzimuthDeg(refAzi_deg) * Deg2Rad;
 
-        var results = new List<Models.Models.SurveyResult>(surveys.Count);
+        var results = new List<SurveyResult>(surveys.Count);
 
         var s0 = surveys[0];
         double mdPrev = s0.Md_m;
@@ -53,7 +53,7 @@ public sealed class TrajectoryService : ITrajectoryService
 
         double n = 0.0, e = 0.0, tvd = s0.Tvd_m;
 
-        results.Add(new Models.Models.SurveyResult
+        results.Add(new SurveyResult
         {
             MD_m = mdPrev,
             Inc_deg = s0.Inc_deg,
@@ -96,7 +96,7 @@ public sealed class TrajectoryService : ITrajectoryService
             double dAzi_deg_signed = SmallestSignedDeltaDeg(NormalizeAzimuthDeg(s1.Azi_deg), NormalizeAzimuthDeg(s0.Azi_deg));
             double turn = (dAzi_deg_signed / dMD) * 30.0;
 
-            results.Add(new Models.Models.SurveyResult
+            results.Add(new SurveyResult
             {
                 MD_m = md,
                 Inc_deg = s1.Inc_deg,
@@ -126,7 +126,7 @@ public sealed class TrajectoryService : ITrajectoryService
             surveys[i].Tvd_m = results[i].TVD_m;
     }
 
-    public Func<double, double> BuildTvdOfMd(IReadOnlyList<Models.Models.SurveyResult> results)
+    public Func<double, double> BuildTvdOfMd(IReadOnlyList<SurveyResult> results)
     {
         if (results == null || results.Count == 0)
             throw new ArgumentException("Results required.");

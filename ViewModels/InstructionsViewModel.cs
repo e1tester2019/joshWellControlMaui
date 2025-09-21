@@ -28,7 +28,7 @@ public sealed partial class InstructionsViewModel : ObservableObject
 	[RelayCommand]
 	private void BuildFromState()
 	{
-		var inputs = new Models.Models.TripInputs
+		var inputs = new TripInputs
 		{
 			Surveys = _state.Surveys,
 			DrillString = _state.DrillString,
