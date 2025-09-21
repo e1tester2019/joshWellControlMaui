@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ContentPage
+    x:Class="JoshWellControl.Pages.SurveysPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:converters="clr-namespace:JoshWellControl.Converters"
+    Title="Surveys"
+    x:Name="RootPage">
+    
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="Add" Priority="0" Order="Primary"
+                     Command="{Binding AddRowCommand}" />
+        <ToolbarItem Text="Recompute TVD" Priority="1" Order="Primary"
+                     Command="{Binding RecomputeTvdCommand}" />
+        <ToolbarItem Text="Sort MD" Priority="2" Order="Secondary"
+                     Command="{Binding SortByMdCommand}" />
+    </ContentPage.ToolbarItems>
+
+    <ContentPage.Resources>
+        <!-- tiny converter so the Delete toolbar enables when a row is selected -->
+        <ResourceDictionary>
+            <converters:NullToBoolConverter x:Key="NullToBoolConverter" />
+        </ResourceDictionary>
+    </ContentPage.Resources>
+
+    <Grid RowDefinitions="Auto,* ,Auto" Padding="12" RowSpacing="12">
+
+        <!-- Header row -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,*,*,*,Auto" Padding="0,0,0,6">
+            <Label Text="MD (m)" FontAttributes="Bold" />
+            <Label Grid.Column="1" Text="Inc (°)" FontAttributes="Bold" />
+            <Label Grid.Column="2" Text="Azi (°)" FontAttributes="Bold" />
+            <Label Grid.Column="3" Text="TVD (m)" FontAttributes="Bold" />
+            <HorizontalStackLayout Grid.Column="4" Spacing="8">
+                <Label Text="Auto TVD" VerticalOptions="Center" />
+                <Switch IsToggled="{Binding AutoComputeTvd}" />
+            </HorizontalStackLayout>
+        </Grid>
+
+        <!-- Editable list -->
+        <CollectionView Grid.Row="1"
+                        ItemsSource="{Binding Surveys}"
+                        SelectionMode="None"
+                        SelectedItem="{Binding Selected, Mode=TwoWay}">
+            <CollectionView.ItemTemplate>
+                <DataTemplate>
+                    <SwipeView>
+                        <SwipeView.RightItems>
+                            <SwipeItems Mode="Reveal">
+                                <SwipeItem Text="Delete" BackgroundColor="{DynamicResource SystemRedColor}"
+                                           Command="{Binding BindingContext.DeleteRowCommand, Source={x:Reference Name=RootPage}}"
+                                           CommandParameter="{Binding .}" />
+                            </SwipeItems>
+                        </SwipeView.RightItems>
+
+                        <Grid ColumnDefinitions="*,*,*,*,Auto" ColumnSpacing="8" Padding="0,4">
+                            <!-- MD -->
+                            <Entry Keyboard="Numeric"
+                                   Text="{Binding Md_m, Mode=TwoWay}"
+                                   ReturnType="Done"
+                                   ReturnCommand="{Binding BindingContext.RecomputeTvdCommand, Source={x:Reference Name=RootPage}}" />
+
+                            <!-- Inc -->
+                            <Entry Grid.Column="1" Keyboard="Numeric"
+                                   Text="{Binding Inc_deg, Mode=TwoWay}"
+                                   ReturnType="Done"
+                                   ReturnCommand="{Binding BindingContext.RecomputeTvdCommand, Source={x:Reference Name=RootPage}}" />
+
+                            <!-- Azi -->
+                            <Entry Grid.Column="2" Keyboard="Numeric"
+                                   Text="{Binding Azi_deg, Mode=TwoWay}"
+                                   ReturnType="Done"
+                                   ReturnCommand="{Binding BindingContext.RecomputeTvdCommand, Source={x:Reference Name=RootPage}}" />
+
+                            <!-- TVD (read-only) -->
+                            <Entry Grid.Column="3" IsReadOnly="True"
+                                   Text="{Binding Tvd_m, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+
+                            <!-- Row actions -->
+                            <HorizontalStackLayout Grid.Column="4" Spacing="8">
+                                <Button Text="↑" Padding="6,0" Command="{Binding BindingContext.MoveUpCommand, Source={x:Reference Name=RootPage}}"
+                                        CommandParameter="{Binding .}" />
+                                <Button Text="↓" Padding="6,0" Command="{Binding BindingContext.MoveDownCommand, Source={x:Reference Name=RootPage}}"
+                                        CommandParameter="{Binding .}" />
+                            </HorizontalStackLayout>
+                        </Grid>
+                    </SwipeView>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <!-- Footer -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Padding="0,6,0,0">
+            <Label Text="Tip: tap Recompute TVD after edits, or enable Auto TVD." Opacity="0.6" />
+            <Button Grid.Column="1" Text="Recompute TVD" Command="{Binding RecomputeTvdCommand}" />
+        </Grid>
+
+    </Grid>
+</ContentPage>

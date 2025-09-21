@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="JoshWellControl.Pages.SimulationPage"
+    x:Name="RootPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    Title="Simulation">
+
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="Validate" Priority="0" Order="Primary"
+                     Command="{Binding ValidateCommand}" />
+        <ToolbarItem Text="Run" Priority="1" Order="Primary"
+                     Command="{Binding RunCommand}"
+                     IsEnabled="{Binding CanRun}" />
+        <ToolbarItem Text="Clear" Priority="2" Order="Secondary"
+                     Command="{Binding ClearCommand}" />
+    </ContentPage.ToolbarItems>
+
+    <Grid Padding="12" RowDefinitions="Auto,Auto,*" RowSpacing="10">
+
+        <!-- Header controls -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+            <Label Text="Trip Simulation" FontAttributes="Bold" FontSize="20" Grid.ColumnSpan="2"/>
+
+            <HorizontalStackLayout Grid.Column="2" Spacing="6">
+                <Label Text="Step (m)" VerticalOptions="Center" />
+                <Entry WidthRequest="80" Keyboard="Numeric"
+                       Text="{Binding Step_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+            </HorizontalStackLayout>
+
+            <HorizontalStackLayout Grid.Column="3" Spacing="6">
+                <Label Text="Init SABP (kPa)" VerticalOptions="Center" />
+                <Entry WidthRequest="110" Keyboard="Numeric"
+                       Text="{Binding InitialSABP_kPa, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+            </HorizontalStackLayout>
+        </Grid>
+
+        <!-- Validation banner -->
+        <Border Grid.Row="1" StrokeThickness="1" Stroke="{DynamicResource Gray500}" Padding="10" StrokeShape="RoundRectangle 8">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Label Text="Status:" FontAttributes="Bold" />
+                <Label Grid.Column="1"
+                       Text="{Binding ValidationMessage}"
+                       TextColor="{Binding CanRun, Converter={StaticResource BoolToColorConverter}, ConverterParameter='Green,Red'}" />
+            </Grid>
+        </Border>
+
+        <!-- Results table -->
+        <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="6">
+            <!-- Table header -->
+            <Grid ColumnDefinitions="*,*,*,*,*,*,*" Padding="0,0,0,6">
+                <Label Text="Bit MD (m)" FontAttributes="Bold"/>
+                <Label Grid.Column="1" Text="Bit TVD (m)" FontAttributes="Bold"/>
+                <Label Grid.Column="2" Text="ESD @ Bit" FontAttributes="Bold"/>
+                <Label Grid.Column="3" Text="ESD @ Shoe" FontAttributes="Bold"/>
+                <Label Grid.Column="4" Text="SABP (kPa)" FontAttributes="Bold"/>
+                <Label Grid.Column="5" Text="Slug Top (m)" FontAttributes="Bold"/>
+                <Label Grid.Column="6" Text="Backfill Left (m³)" FontAttributes="Bold"/>
+            </Grid>
+
+            <CollectionView Grid.Row="1" ItemsSource="{Binding Steps}">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate>
+                        <Grid ColumnDefinitions="*,*,*,*,*,*,*" ColumnSpacing="8" Padding="0,4">
+                            <Label Text="{Binding BitMD_m, StringFormat='{}{0:F1}'}" />
+                            <Label Grid.Column="1" Text="{Binding BitTVD_m, StringFormat='{}{0:F1}'}" />
+                            <Label Grid.Column="2" Text="{Binding ESDatBit_kgpm3, StringFormat='{}{0:F0} kg/m³'}" />
+                            <Label Grid.Column="3" Text="{Binding ESDatShoe_kgpm3, StringFormat='{}{0:F0} kg/m³'}" />
+                            <Label Grid.Column="4" Text="{Binding SABP_kPa, StringFormat='{}{0:F0}'}" />
+                            <Label Grid.Column="5" Text="{Binding SlugTopMD_m, StringFormat='{}{0:F1}'}" />
+                            <Label Grid.Column="6" Text="{Binding BackfillRemaining_m3, StringFormat='{}{0:F2}'}" />
+                        </Grid>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </Grid>
+
+    </Grid>
+</ContentPage>

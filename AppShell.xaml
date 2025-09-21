@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Shell
+    x:Class="JoshWellControl.AppShell"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:local="clr-namespace:JoshWellControl"
+    xmlns:pages="clr-namespace:JoshWellControl.Pages"
+    Shell.FlyoutBehavior="Disabled"
+    Title="JoshWellControl">
+
+	<TabBar>
+		<ShellContent Title="Drill String" ContentTemplate="{DataTemplate pages:DrillStringPage}" />
+		<ShellContent Title="Surveys" ContentTemplate="{DataTemplate pages:SurveysPage}" />
+		<ShellContent Title="Annulus" ContentTemplate="{DataTemplate pages:AnnulusPage}" />
+		<ShellContent Title="Window" ContentTemplate="{DataTemplate pages:WindowPage}" />
+		<ShellContent Title="Trip Plan" ContentTemplate="{DataTemplate pages:TripPlanPage}" />
+		<ShellContent Title="Swab" ContentTemplate="{DataTemplate pages:SwabPage}" />
+		<ShellContent Title="Simulation" ContentTemplate="{DataTemplate pages:SimulationPage}" />
+		<ShellContent Title="Instructions" ContentTemplate="{DataTemplate pages:InstructionsPage}" />
+	</TabBar>
+
+</Shell>

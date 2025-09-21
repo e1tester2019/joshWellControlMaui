@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="JoshWellControl.Pages.TripPlanPage"
+    x:Name="RootPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    Title="Trip Plan">
+
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="Apply"
+                     Priority="0" Order="Primary"
+                     Command="{Binding ApplyCommand}" />
+        <ToolbarItem Text="Defaults"
+                     Priority="1" Order="Secondary"
+                     Command="{Binding DefaultsCommand}" />
+        <ToolbarItem Text="Swap Start/End"
+                     Priority="2" Order="Secondary"
+                     Command="{Binding SwapStartEndCommand}" />
+    </ContentPage.ToolbarItems>
+
+    <ScrollView>
+        <VerticalStackLayout Padding="12" Spacing="14">
+
+            <!-- Base / Global -->
+            <Frame Padding="12" CornerRadius="12" HasShadow="False">
+	            <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                    <Label Grid.ColumnSpan="3" Text="Base Mud / Global" FontAttributes="Bold" FontSize="18" />
+
+                    <Label Grid.Row="1" Text="Base ρ (kg/m³)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding BaseMudDensity_kgpm3, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+                </Grid>
+            </Frame>
+
+            <!-- Slug -->
+            <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                    <Label Grid.ColumnSpan="3" Text="Slug" FontAttributes="Bold" FontSize="18" />
+
+                    <Label Grid.Row="1" Text="Density (kg/m³)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding SlugDensity_kgpm3, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+
+                    <Label Grid.Row="2" Text="Total Volume (m³)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding SlugVolume_m3, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+
+                    <Label Grid.Row="1" Grid.Column="2" Text="Place at MD (m)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="2" Grid.Column="2" Keyboard="Numeric"
+                           Text="{Binding SlugPlaceAtMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+                </Grid>
+            </Frame>
+
+            <!-- Backfill -->
+            <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                    <Label Grid.ColumnSpan="3" Text="Backfill" FontAttributes="Bold" FontSize="18" />
+
+                    <Label Grid.Row="1" Text="Fixed Volume (m³)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding BackfillFixedVol_m3, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+
+                    <Label Grid.Row="2" Text="Backfill ρ (kg/m³)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding BackfillDensity_kgpm3, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+
+                    <HorizontalStackLayout Grid.Row="1" Grid.Column="2" Spacing="8">
+                        <Label Text="Switch to base after fixed" VerticalOptions="Center"/>
+                        <Switch IsToggled="{Binding SwitchToBaseAfterFixed, Mode=TwoWay}" />
+                    </HorizontalStackLayout>
+                </Grid>
+            </Frame>
+
+            <!-- Trip Settings -->
+            <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                    <Label Grid.ColumnSpan="3" Text="Trip Settings" FontAttributes="Bold" FontSize="18" />
+
+                    <Label Grid.Row="1" Text="Start MD (m)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding StartMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+
+                    <Label Grid.Row="1" Grid.Column="2" Text="End MD (m)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="1" Keyboard="Numeric"
+                           Text="{Binding EndMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+
+                    <Label Grid.Row="2" Text="Step (m)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding Step_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+
+                    <Label Grid.Row="2" Grid.Column="2" Text="Initial SABP (kPa)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="2" Grid.Column="2" Keyboard="Numeric"
+                           Text="{Binding InitialSABP_kPa, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+                </Grid>
+            </Frame>
+
+            <!-- Status + actions -->
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                <Label Text="{Binding Status}" Opacity="0.7" />
+                <Button Grid.Column="1" Text="Apply" Command="{Binding ApplyCommand}" />
+                <Button Grid.Column="2" Text="Use Current Depths"
+                        Command="{Binding UseCurrentDepthsCommand}" />
+            </Grid>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+    x:Class="JoshWellControl.Pages.SwabPage"
+    x:Name="RootPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    Title="Swab">
+
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="Estimate" Priority="0" Order="Primary"
+                     Command="{Binding EstimateCommand}" />
+        <ToolbarItem Text="Defaults" Priority="1" Order="Secondary"
+                     Command="{Binding DefaultsCommand}" />
+    </ContentPage.ToolbarItems>
+
+    <ScrollView>
+        <VerticalStackLayout Padding="12" Spacing="14">
+
+            <!-- General -->
+            <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                    <Label Grid.ColumnSpan="3" Text="General" FontAttributes="Bold" FontSize="18" />
+
+                    <Label Grid.Row="1" Text="Mud density (kg/m3)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding MudDensity_kgpm3, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+
+                    <Label Grid.Row="2" Text="Hoist speed (m/s)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding HoistSpeed_mps, Mode=TwoWay, StringFormat='{}{0:F3}'}" />
+
+                    <Label Grid.Row="1" Grid.Column="2" Text="Eccentricity factor" VerticalOptions="Center"/>
+                    <Entry Grid.Row="2" Grid.Column="2" Keyboard="Numeric"
+                           Text="{Binding EccentricityFactor, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+                </Grid>
+            </Frame>
+
+            <!-- Depth range -->
+            <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                    <Label Grid.ColumnSpan="3" Text="Depth Range" FontAttributes="Bold" FontSize="18" />
+
+                    <Label Grid.Row="1" Text="Start MD (m)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding StartMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+
+                    <Label Grid.Row="1" Grid.Column="2" Text="End MD (m)" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="2" Keyboard="Numeric"
+                           Text="{Binding EndMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+                </Grid>
+            </Frame>
+
+            <!-- Model -->
+            <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                    <Label Grid.ColumnSpan="3" Text="Rheology Model" FontAttributes="Bold" FontSize="18" />
+
+                    <Picker Grid.Row="1" Grid.ColumnSpan="2"
+                            Title="Select model"
+                            SelectedIndex="{Binding SelectedModelIndex}">
+                        <Picker.Items>
+                            <x:String>Power-Law</x:String>
+                            <x:String>Bingham</x:String>
+                        </Picker.Items>
+                    </Picker>
+
+                    <!-- Power-Law params -->
+                    <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                        <Grid.Triggers>
+                            <DataTrigger TargetType="Grid" Binding="{Binding IsPowerLaw}" Value="False">
+                                <Setter Property="IsVisible" Value="False" />
+                            </DataTrigger>
+                        </Grid.Triggers>
+
+                        <Label Text="K (Pa*s^n)" VerticalOptions="Center"/>
+                        <Entry Grid.Column="1" Keyboard="Numeric"
+                               Text="{Binding PL_K_Pa_s_n, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+                        <Label Grid.Column="2" Text="n" VerticalOptions="Center"/>
+                        <Entry Grid.Column="2" Keyboard="Numeric"
+                               Text="{Binding PL_n, Mode=TwoWay, StringFormat='{}{0:F3}'}" />
+                    </Grid>
+
+                    <!-- Bingham params -->
+                    <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                        <Grid.Triggers>
+                            <DataTrigger TargetType="Grid" Binding="{Binding IsBingham}" Value="False">
+                                <Setter Property="IsVisible" Value="False" />
+                            </DataTrigger>
+                        </Grid.Triggers>
+
+                        <Label Text="Yield tau0 (Pa)" VerticalOptions="Center"/>
+                        <Entry Grid.Column="1" Keyboard="Numeric"
+                               Text="{Binding BG_YieldStress_Pa, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+                        <Label Grid.Column="2" Text="Plastic mu (Pa*s)" VerticalOptions="Center"/>
+                        <Entry Grid.Column="2" Keyboard="Numeric"
+                               Text="{Binding BG_PlasticVisc_Pa_s, Mode=TwoWay, StringFormat='{}{0:F3}'}" />
+                    </Grid>
+                </Grid>
+            </Frame>
+
+            <!-- Safety -->
+            <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                    <Label Grid.ColumnSpan="3" Text="Safety" FontAttributes="Bold" FontSize="18" />
+
+                    <Label Grid.Row="1" Text="SABP safety factor" VerticalOptions="Center"/>
+                    <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+                           Text="{Binding SabpSafetyFactor, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+                </Grid>
+            </Frame>
+
+            <!-- Output -->
+            <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="6">
+                    <Label Grid.ColumnSpan="2" Text="Result" FontAttributes="Bold" FontSize="18" />
+                    <Label Grid.Row="1" Text="Recommended SABP (kPa)" />
+                    <Label Grid.Row="1" Grid.Column="1"
+                           Text="{Binding RecommendedSABP_kPa, StringFormat='{}{0:F0}'}"
+                           FontAttributes="Bold" />
+                </Grid>
+            </Frame>
+
+            <!-- Actions -->
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                <Label Text="Tip: set model &amp; properties, then Estimate." Opacity="0.6"/>
+                <Button Grid.Column="1" Text="Estimate" Command="{Binding EstimateCommand}" />
+                <Button Grid.Column="2" Text="Defaults" Command="{Binding DefaultsCommand}" />
+            </Grid>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>
