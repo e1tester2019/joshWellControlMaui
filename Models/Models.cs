@@ -4,21 +4,40 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace JoshWellControl.Models;
 
-public class Models
+public partial class Models
 {
-	public sealed class Tubular
+	public sealed partial class Tubular : ObservableObject
 	{
-		public string Name { get; set; } = "";
-		public double OuterDiameter_mm { get; set; } // OD
-		public double InnerDiameter_mm { get; set; } // ID
-		public double Length_m { get; set; }
+		[ObservableProperty] private string name = "";
+		[ObservableProperty] private double outerDiameter_mm;
+		[ObservableProperty] private double innerDiameter_mm;
+		[ObservableProperty] private double length_m;
 	}
 
-	public sealed class DrillStringSection // for stacked sections
+	public sealed partial class DrillStringSection : ObservableObject
 	{
-		public Tubular Tubular { get; set; } = new();
-		public double FromMD_m { get; set; } // optional, if you place by MD
-		public double ToMD_m { get; set; }
+		[ObservableProperty] private Tubular tubular = new();
+		[ObservableProperty] private double fromMD_m;
+		[ObservableProperty] private double toMD_m;
+
+		public double Length_m => ToMD_m - FromMD_m;
+
+		public DrillStringSection()
+		{
+			// Recompute Length_m when Tubular or MDs change
+			PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName is nameof(FromMD_m) or nameof(ToMD_m))
+					OnPropertyChanged(nameof(Length_m));
+			};
+
+			// Also listen for Tubular length changes
+			Tubular.PropertyChanged += (_, e) =>
+			{
+				if (e.PropertyName == nameof(Tubular.Length_m))
+					OnPropertyChanged(nameof(Length_m));
+			};
+		}
 	}
 
 

@@ -17,29 +17,33 @@
     <ContentPage.ToolbarItems>
         <ToolbarItem Text="Add" Command="{Binding AddSectionCommand}" Priority="0" />
         <ToolbarItem Text="Sort by FromMD" Command="{Binding SortByFromMdCommand}" Priority="1" Order="Secondary" />
-        <ToolbarItem Text="Delete Selected" Command="{Binding DeleteSelectedCommand}" Priority="2" Order="Secondary"
-                     IsEnabled="{Binding Selected, Converter={StaticResource NullToBoolConverter}}" />
     </ContentPage.ToolbarItems>
 
     <Grid Padding="12" RowDefinitions="Auto,*,Auto" RowSpacing="10">
 
         <!-- Header -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,*,*,*,Auto" Padding="0,0,0,6">
+        <Grid Grid.Row="0" ColumnDefinitions="*,*,*,*,*,Auto" Padding="0,0,0,6">
             <Label Text="From MD (m)" FontAttributes="Bold"/>
             <Label Grid.Column="1" Text="To MD (m)" FontAttributes="Bold"/>
             <Label Grid.Column="2" Text="Hole/Csg OD (mm)" FontAttributes="Bold"/>
             <Label Grid.Column="3" Text="Name" FontAttributes="Bold"/>
-            <Label Grid.Column="4" Text="Len (m)" FontAttributes="Bold" HorizontalTextAlignment="End"/>
+            <Label Grid.Column="4" Text="Len (m)" FontAttributes="Bold"/>
         </Grid>
 
         <!-- Rows -->
         <CollectionView Grid.Row="1"
-                        ItemsSource="{Binding Sections}"
-                        SelectionMode="Single"
-                        SelectedItem="{Binding Selected, Mode=TwoWay}">
+                        ItemsSource="{Binding Sections}">
             <CollectionView.ItemTemplate>
                 <DataTemplate>
-                    <Grid ColumnDefinitions="*,*,*,*,Auto,Auto,Auto" ColumnSpacing="8" Padding="0,6">
+                    <SwipeView>
+                        <SwipeView.RightItems>
+                            <SwipeItems Mode="Reveal">
+                                <SwipeItem Text="Delete" BackgroundColor="{DynamicResource SystemRedColor}"
+                                           Command="{Binding BindingContext.DeleteRowCommand, Source={x:Reference Name=RootPage}}"
+                                           CommandParameter="{Binding .}" />
+                            </SwipeItems>
+                        </SwipeView.RightItems>
+                        <Grid ColumnDefinitions="*,*,*,*,*,Auto,Auto" ColumnSpacing="8" Padding="0,6">
                         <!-- From MD -->
                         <Entry Keyboard="Numeric"
                                ReturnType="Done"
@@ -57,7 +61,8 @@
                         <!-- Name -->
                         <Entry Grid.Column="3" Text="{Binding Name, Mode=TwoWay}" />
                         <!-- Length (read-only) -->
-                        <Label Grid.Column="4" HorizontalTextAlignment="End"
+                        <Label Grid.Column="4" HorizontalTextAlignment="Center"
+                               VerticalTextAlignment="Center"
                                Text="{Binding Path=., Converter={StaticResource SectionLengthConverter}}" />
 
                         <!-- Row actions -->
@@ -68,6 +73,7 @@
                                 Command="{Binding BindingContext.MoveDownCommand, Source={x:Reference RootPage}}"
                                 CommandParameter="{Binding .}" />
                     </Grid>
+                    </SwipeView>
                 </DataTemplate>
             </CollectionView.ItemTemplate>
         </CollectionView>

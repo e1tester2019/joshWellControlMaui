@@ -8,81 +8,74 @@
     xmlns:converters="clr-namespace:JoshWellControl.Converters"
     Title="Drill String">
 
-    <!-- If you prefer DI in code-behind, omit this and set BindingContext there -->
-    <!--
-    <ContentPage.BindingContext>
-        <vm:DrillStringViewModel />
-    </ContentPage.BindingContext>
-    -->
-
     <ContentPage.ToolbarItems>
         <ToolbarItem Text="Add" Command="{Binding AddSectionCommand}" Priority="0" />
         <ToolbarItem Text="Sort by FromMD" Command="{Binding SortByFromMdCommand}" Priority="1" Order="Secondary"/>
-        <ToolbarItem Text="Delete Selected" Command="{Binding DeleteSelectedCommand}" Priority="2" Order="Secondary"
-                     IsEnabled="{Binding Selected, Converter={StaticResource NullToBoolConverter}}"/>
     </ContentPage.ToolbarItems>
-
-    <ContentPage.Resources>
-        <ResourceDictionary>
-            <converters:NullToBoolConverter x:Key="NullToBoolConverter" />
-        </ResourceDictionary>
-    </ContentPage.Resources>
 
     <Grid Padding="12" RowDefinitions="Auto,*,Auto" RowSpacing="10">
 
         <!-- Header -->
-        <Grid Grid.Row="0" ColumnDefinitions="*,*,*,*,*,Auto" Padding="0,0,0,6">
+        <Grid Grid.Row="0" ColumnDefinitions="*,*,*,*,*,*,Auto" Padding="0,0,0,6">
             <Label Text="From MD (m)" FontAttributes="Bold"/>
             <Label Grid.Column="1" Text="To MD (m)" FontAttributes="Bold"/>
             <Label Grid.Column="2" Text="OD (mm)" FontAttributes="Bold"/>
             <Label Grid.Column="3" Text="ID (mm)" FontAttributes="Bold"/>
             <Label Grid.Column="4" Text="Name" FontAttributes="Bold"/>
-            <Label Grid.Column="5" Text="Len (m)" FontAttributes="Bold" HorizontalTextAlignment="End"/>
-        </Grid>
+            <Label Grid.Column="5" Text="Len (m)" FontAttributes="Bold" />
 
+        </Grid>
         <!-- Rows -->
         <CollectionView Grid.Row="1"
                         ItemsSource="{Binding Sections}"
-                        SelectionMode="Single"
                         SelectedItem="{Binding Selected, Mode=TwoWay}">
             <CollectionView.ItemTemplate>
                 <DataTemplate>
-                    <Grid ColumnDefinitions="*,*,*,*,*,Auto,Auto" ColumnSpacing="8" Padding="0,6">
-                        <!-- From MD -->
-                        <Entry Keyboard="Numeric"
-                               ReturnType="Done"
-                               Text="{Binding FromMD_m, Mode=TwoWay, StringFormat='{}{0:F2}'}"
-                               ReturnCommand="{Binding BindingContext.NormalizeCommand, Source={x:Reference RootPage}}"/>
-                        <!-- To MD -->
-                        <Entry Grid.Column="1" Keyboard="Numeric"
-                               Text="{Binding ToMD_m, Mode=TwoWay, StringFormat='{}{0:F2}'}"
-                               ReturnType="Done"
-                               ReturnCommand="{Binding BindingContext.NormalizeCommand, Source={x:Reference RootPage}}"/>
-                        <!-- OD -->
-                        <Entry Grid.Column="2" Keyboard="Numeric"
-                               Text="{Binding Tubular.OuterDiameter_mm, Mode=TwoWay, StringFormat='{}{0:F1}'}"/>
-                        <!-- ID -->
-                        <Entry Grid.Column="3" Keyboard="Numeric"
-                               Text="{Binding Tubular.InnerDiameter_mm, Mode=TwoWay, StringFormat='{}{0:F1}'}"/>
-                        <!-- Name -->
-                        <Entry Grid.Column="4" Text="{Binding Tubular.Name, Mode=TwoWay}" />
-                        <!-- Length (read-only calc) -->
-                        <Label Grid.Column="5" HorizontalTextAlignment="End"
-                               Text="{Binding Length_m, StringFormat='{}{0:F2}'}"/>
+                    <SwipeView>
+                        <SwipeView.RightItems>
+                            <SwipeItems Mode="Reveal">
+                                <SwipeItem Text="Delete" BackgroundColor="{DynamicResource SystemRedColor}"
+                                           Command="{Binding BindingContext.DeleteRowCommand, Source={x:Reference Name=RootPage}}"
+                                           CommandParameter="{Binding .}" />
+                            </SwipeItems>
+                        </SwipeView.RightItems>
+                        <Grid ColumnDefinitions="*,*,*,*,*,*,Auto" ColumnSpacing="8" Padding="0,6">
+                            <!-- From MD -->
+                            <Entry Keyboard="Numeric"
+                                   ReturnType="Done"
+                                   Text="{Binding FromMD_m, Mode=TwoWay}"
+                                   ReturnCommand="{Binding BindingContext.NormalizeCommand, Source={x:Reference RootPage}}"/>
+                            <!-- To MD -->
+                            <Entry Grid.Column="1" Keyboard="Numeric"
+                                   Text="{Binding ToMD_m, Mode=TwoWay}"
+                                   ReturnType="Done"
+                                   ReturnCommand="{Binding BindingContext.NormalizeCommand, Source={x:Reference RootPage}}"/>
+                            <!-- OD -->
+                            <Entry Grid.Column="2" Keyboard="Numeric"
+                                   Text="{Binding Tubular.OuterDiameter_mm, Mode=TwoWay, StringFormat='{}{0:F1}'}"/>
+                            <!-- ID -->
+                            <Entry Grid.Column="3" Keyboard="Numeric"
+                                   Text="{Binding Tubular.InnerDiameter_mm, Mode=TwoWay, StringFormat='{}{0:F1}'}"/>
+                            <!-- Name -->
+                            <Entry Grid.Column="4" Text="{Binding Tubular.Name, Mode=TwoWay}" />
+                            <!-- Length (read-only calc) -->
+                            <Label Grid.Column="5" HorizontalTextAlignment="End"
+                                   Text="{Binding Length_m, StringFormat='{}{0:F2}'}"
+                                   HorizontalOptions="Center"
+                                   VerticalTextAlignment="Center"
+                                   VerticalOptions="Center"/>
 
-                        <!-- Row actions -->
-                        <HorizontalStackLayout Grid.Column="6" Spacing="6">
-                            <Button Text="↑" Padding="6,0"
-                                    Command="{Binding BindingContext.MoveUpCommand, Source={x:Reference RootPage}}"
-                                    CommandParameter="{Binding .}"/>
-                            <Button Text="↓" Padding="6,0"
-                                    Command="{Binding BindingContext.MoveDownCommand, Source={x:Reference RootPage}}"
-                                    CommandParameter="{Binding .}"/>
-                            <Button Text="✕" Padding="6,0"
-                                    Command="{Binding BindingContext.DeleteRowCommand, Source={x:Reference RootPage}}"
-                                    CommandParameter="{Binding .}"/>
-                        </HorizontalStackLayout>
-                    </Grid>
+                            <!-- Row actions -->
+                            <HorizontalStackLayout Grid.Column="6" Spacing="6">
+                                <Button Text="↑" Padding="6,0"
+                                        Command="{Binding BindingContext.MoveUpCommand, Source={x:Reference RootPage}}"
+                                        CommandParameter="{Binding .}"/>
+                                <Button Text="↓" Padding="6,0"
+                                        Command="{Binding BindingContext.MoveDownCommand, Source={x:Reference RootPage}}"
+                                        CommandParameter="{Binding .}"/>
+                            </HorizontalStackLayout>
+                        </Grid>
+                    </SwipeView>
                 </DataTemplate>
             </CollectionView.ItemTemplate>
         </CollectionView>
