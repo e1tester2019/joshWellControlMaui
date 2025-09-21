@@ -44,7 +44,7 @@
                 <Label Grid.Column="2" Text="ESD @ Bit" FontAttributes="Bold"/>
                 <Label Grid.Column="3" Text="ESD @ Shoe" FontAttributes="Bold"/>
                 <Label Grid.Column="4" Text="SABP (kPa)" FontAttributes="Bold"/>
-                <Label Grid.Column="5" Text="Slug Top (m)" FontAttributes="Bold"/>
+                <Label Grid.Column="5" Text="Slug Bottom in Pipe (m)" FontAttributes="Bold"/>
                 <Label Grid.Column="6" Text="Backfill Left (m³)" FontAttributes="Bold"/>
             </Grid>
 

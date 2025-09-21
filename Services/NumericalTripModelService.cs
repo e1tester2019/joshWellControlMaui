@@ -93,8 +93,8 @@ namespace JoshWellControl.Services
 			double sabp_kPa = input.Settings.InitialSABP_kPa;
 
 			// Pre-compute shoe TVD (use top of first annulus section as “shoe” if cased)
-			double shoeMD = input.Annulus.Min(a => a.FromMD_m);
-			double shoeTVD = tvdOfMd(shoeMD);
+			//double shoeMD = input.Annulus.Min(a => a.ToMD_m);
+			double shoeTVD = tvdOfMd(input.Annulus.Max(a => a.ToMD_m));
 
 			var results = new List<TripStep>(capacity: (int)Math.Ceiling((bitMD - input.Settings.EndMD_m) / step) + 2);
 
@@ -120,18 +120,22 @@ namespace JoshWellControl.Services
 
 				if (needBackfill > 0)
 				{
+					double disp = input.DrillString.FirstOrDefault()?.Tubular.Displacement_m3perm ?? 0;
+					double pipeDisplacement = disp  *
+						(bitMD - nextMD);
+					
 					// 3a) Use fixed backfill volume at specified density first
 					if (backfillRemaining > 0)
 					{
-						double v = Math.Min(backfillRemaining, needBackfill);
-						annulusStack.AddBackfillFromSurface(input.Backfill.BackfillDensity_kgpm3, v);
+						double v = Math.Min(pipeDisplacement, needBackfill);
+						annulusStack.AddBackfillFromSurface(input.Backfill.BackfillDensity_kgpm3, v, nextMD);
 						needBackfill -= v;
 						backfillRemaining -= v;
 					}
 
 					// 3b) Optionally switch to base mud once fixed volume is consumed
 					if (needBackfill > 1e-12 && input.Backfill.SwitchToBaseAfterFixed)
-						annulusStack.AddBackfillFromSurface(input.Settings.BaseMudDensity_kgpm3, needBackfill);
+						annulusStack.AddBackfillFromSurface(input.Settings.BaseMudDensity_kgpm3, needBackfill, nextMD);
 				}
 
 				// -------- 4) (Optional) Let the slug fall naturally inside string --------
@@ -424,6 +428,77 @@ namespace JoshWellControl.Services
 					double oldTop = _layers.Count > 0 ? _layers[0].TopMD : 0.0;
 					_layers.Insert(0, new Layer { Rho = rho, TopMD = Math.Max(0.0, oldTop - len), BottomMD = oldTop });
 				}
+			}
+			
+			// Paint backfill from surface, push stack downward, trim overflow at bottom.
+			public void AddBackfillFromSurface(double rho, double volume_m3, double bitMD)
+			{
+			    if (volume_m3 <= 1e-12) return;
+
+			    // Convert requested volume into MD length starting at surface.
+			    double addLen = _geom.LengthForAnnulusVolume_m(0.0, volume_m3);
+			    if (addLen <= 0) return;
+
+			    // 1) Ensure there is a top layer with desired rho, covering [0..addLen]
+			    if (_layers.Count == 0)
+			    {
+			        _layers.Add(new Layer { Rho = rho, TopMD = 0.0, BottomMD = Math.Min(addLen, bitMD) });
+			    }
+			    else if (Math.Abs(_layers[0].Rho - rho) < 1e-6)
+			    {
+			        // Extend existing top layer
+			        _layers[0].TopMD = 0.0;
+			        _layers[0].BottomMD = Math.Min(bitMD, _layers[0].BottomMD + addLen);
+			    }
+			    else
+			    {
+			        // Insert a fresh top layer
+			        _layers.Insert(0, new Layer { Rho = rho, TopMD = 0.0, BottomMD = Math.Min(addLen, bitMD) });
+			    }
+
+			    // 2) Push all layers below the top by addLen, preserving individual spans
+			    double cursor = _layers[0].BottomMD; // where the next layer should start
+			    for (int i = 1; i < _layers.Count; i++)
+			    {
+			        double span = Math.Max(0.0, (_layers[i].BottomMD - _layers[i].TopMD));
+			        double newTop = cursor;
+			        double newBottom = newTop + span;
+			        _layers[i].TopMD = newTop;
+			        _layers[i].BottomMD = newBottom;
+			        cursor = newBottom;
+			    }
+
+			    // 3) If we overflow the bit, trim from the bottom-most layer(s)
+			    double overflow = Math.Max(0.0, cursor - bitMD);
+			    for (int i = _layers.Count - 1; overflow > 0 && i >= 0; i--)
+			    {
+			        double span = _layers[i].BottomMD - _layers[i].TopMD;
+			        if (span <= 0) { _layers.RemoveAt(i); continue; }
+
+			        double take = Math.Min(span, overflow);
+			        _layers[i].BottomMD -= take;
+			        overflow -= take;
+
+			        if (_layers[i].BottomMD - _layers[i].TopMD <= 1e-9)
+			            _layers.RemoveAt(i);
+			    }
+
+			    // 4) Clean up tiny/empty segments and ensure top starts at 0
+			    _layers.RemoveAll(L => L.BottomMD - L.TopMD <= 1e-9);
+			    if (_layers.Count > 0 && _layers[0].TopMD > 1e-9)
+			        _layers[0].TopMD = 0.0;
+
+			    // 5) Optional: merge adjacent equal-rho layers to keep the stack tidy
+			    for (int i = 0; i + 1 < _layers.Count; )
+			    {
+			        if (Math.Abs(_layers[i].Rho - _layers[i + 1].Rho) < 1e-6 &&
+			            Math.Abs(_layers[i].BottomMD - _layers[i + 1].TopMD) < 1e-9)
+			        {
+			            _layers[i].BottomMD = _layers[i + 1].BottomMD;
+			            _layers.RemoveAt(i + 1);
+			        }
+			        else i++;
+			    }
 			}
 
 			public double PressureAtBit_kPa(double sabp_kPa, double bitMD)
