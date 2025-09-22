@@ -62,10 +62,34 @@ public sealed partial class SimulationViewModel : ObservableObject
 			FixedBackfillVolume_m3 = _state.Backfill.FixedVolume_m3,
 			SwitchToBaseAfterFixed = _state.Backfill.SwitchToBaseAfterFixed,
 			TargetESDAtBit_kgpm3 = _state.Settings.PorePressurePlusOverKill_kgpm3,
-			InitialSABP_kPa = _state.Settings.InitialSABP_kPa
+			InitialSABP_kPa = _state.Settings.InitialSABP_kPa,
+			PipeDisplacement_m3 = (from, to) => PipeDispFromSections(_state.DrillString, from, to)
+
 		});
 		
 		Steps = new ObservableCollection<TripStep>(results);
+	}
+	
+	private static double PipeDispFromSections(
+		IReadOnlyList<JoshWellControl.Models.DrillStringSection> sections,
+		double fromMD, double toMD)
+	{
+		if (toMD < fromMD) (fromMD, toMD) = (toMD, fromMD);
+
+		double total_m3 = 0.0;
+		foreach (var s in sections)
+		{
+			// overlap of [fromMD,toMD] with this section
+			double a = Math.Max(fromMD, s.FromMD_m);
+			double b = Math.Min(toMD,   s.ToMD_m);
+			if (b <= a) continue;
+
+			double od_m = (s.Tubular?.OuterDiameter_mm ?? 0) / 1000.0;
+			double id_m = (s.Tubular?.InnerDiameter_mm ?? 0) / 1000.0;
+			double area_m2 = Math.PI * 0.25 * (od_m * od_m - id_m * id_m);
+			total_m3 += area_m2 * (b - a);
+		}
+		return total_m3;
 	}
 
 	[RelayCommand]

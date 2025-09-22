@@ -47,6 +47,8 @@ namespace JoshWellControl.Services
 
             // Initial SABP
             public double InitialSABP_kPa { get; init; } = 0.0;
+            
+            public Func<double /*fromMD*/, double /*toMD*/, double /*m3*/>? PipeDisplacement_m3 { get; init; }
         }
 
         // -------- Internal model --------
@@ -295,7 +297,9 @@ namespace JoshWellControl.Services
                 annulusStack.AdjustBit(nextMD);
 
                 // 2) Backfill annulus by pipe OD displacement (using annulus volume over pulled interval)
-                double need = annulusStack.RequiredBackfillForPull(bitMD, nextMD);
+                //double need = annulusStack.RequiredBackfillForPull(bitMD, nextMD);
+                double need = input.PipeDisplacement_m3?.Invoke(nextMD, bitMD) 
+                              ?? annulusStack.RequiredBackfillForPull(bitMD, nextMD); // fallback to current behavior
                 if (need > 0)
                 {
                     if (backfillRemaining > 0)
