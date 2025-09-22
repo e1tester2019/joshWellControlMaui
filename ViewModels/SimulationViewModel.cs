@@ -63,7 +63,8 @@ public sealed partial class SimulationViewModel : ObservableObject
 			SwitchToBaseAfterFixed = _state.Backfill.SwitchToBaseAfterFixed,
 			TargetESDAtBit_kgpm3 = _state.Settings.PorePressurePlusOverKill_kgpm3,
 			InitialSABP_kPa = _state.Settings.InitialSABP_kPa,
-			PipeDisplacement_m3 = (from, to) => PipeDispFromSections(_state.DrillString, from, to)
+			PipeDisplacement_m3 = (from, to) => PipeDispFromSections(_state.DrillString, from, to),
+			CrackFloatPressure_kPa = _state.Settings.CrackFloatsPressure_kPa
 
 		});
 		

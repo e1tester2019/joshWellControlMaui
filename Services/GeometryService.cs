@@ -66,9 +66,9 @@ public sealed class GeometryService : IGeometryService
 
     // ---- IGeometryService ----
 
-    public double PipeOD_m(double md) => GetDS(md)?.Tubular.OuterDiameter_mm.ToMeters() ?? 0.0;
-    public double PipeID_m(double md) => GetDS(md)?.Tubular.InnerDiameter_mm.ToMeters() ?? 0.0;
-    public double HoleOD_m(double md) => GetAN(md)?.HoleOrCasingOD_mm.ToMeters() ?? 0.0;
+    public double PipeOD_m(double md) => GetDS(md)?.Tubular.OuterDiameter_mm ?? 0.0;
+    public double PipeID_m(double md) => GetDS(md)?.Tubular.InnerDiameter_mm ?? 0.0;
+    public double HoleOD_m(double md) => GetAN(md)?.HoleOrCasingOD_mm ?? 0.0;
 
     public double StringArea_m2(double md)
     {
@@ -119,7 +119,7 @@ public sealed class GeometryService : IGeometryService
     private static double AreaCircle(double diameter_m)
     {
         if (diameter_m <= 0) return 0.0;
-        return Math.PI * 0.25 * diameter_m * diameter_m;
+        return diameter_m * diameter_m * 0.0007854 / 1000;
     }
 
     private DrillStringSection? GetDS(double md)
