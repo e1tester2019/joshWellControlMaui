@@ -31,6 +31,12 @@ public interface IGeometryService
 	// Debug / query
 	DrillStringSection? DrillStringAt(double md);
 	AnnulusSection? AnnulusAt(double md);
+    
+    /// <summary>
+    /// Returns volume (m³) of steel OD displaced when pulling the string
+    /// between MD1 and MD2. Integrates π·OD²/4 over the interval.
+    /// </summary>
+    double VolumeOfStringOD_m3(double fromMD, double toMD);
 }
 
 public sealed class GeometryService : IGeometryService
@@ -320,5 +326,24 @@ public sealed class GeometryService : IGeometryService
         }
 
         return next;
+    }
+    
+    public double VolumeOfStringOD_m3(double fromMD, double toMD)
+    {
+        if (toMD <= fromMD) return 0.0;
+
+        double total = 0.0;
+        foreach (var section in _ds) // or however you access sections
+        {
+            double a = Math.Max(fromMD, section.FromMD_m);
+            double b = Math.Min(toMD, section.ToMD_m);
+            if (b <= a) continue;
+
+            double length = b - a;
+            double od_m = section.Tubular.OuterDiameter_mm / 1000.0;
+            double area = Math.PI * od_m * od_m / 4.0;
+            total += area * length;
+        }
+        return total;
     }
 }

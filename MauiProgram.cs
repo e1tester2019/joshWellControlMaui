@@ -34,7 +34,8 @@ public static class MauiProgram
         // -----------------------------
         // Core domain services
         // -----------------------------
-        builder.Services.AddSingleton<ITrajectoryService, TrajectoryService>();
+        builder.Services.AddSingleton<TrajectoryService>();
+        builder.Services.AddSingleton<ITrajectoryService>(sp => sp.GetRequiredService<TrajectoryService>());
         builder.Services.AddSingleton<ISwabEstimatorService, SwabEstimatorService>();
         builder.Services.AddSingleton<INumericalTripModelService, NumericalTripModelService>();
         builder.Services.AddSingleton<IInstructionBuilderService, InstructionBuilderService>();
@@ -76,7 +77,8 @@ public static class MauiProgram
         builder.Services.AddTransient<SimulationViewModel>(sp =>
             new SimulationViewModel(
                 sp.GetRequiredService<INumericalTripModelService>(),
-                sp.GetRequiredService<ProjectState>()));
+                sp.GetRequiredService<ProjectState>(),
+                sp.GetRequiredService<TrajectoryService>()));
 
         builder.Services.AddTransient<InstructionsViewModel>(sp =>
             new InstructionsViewModel(

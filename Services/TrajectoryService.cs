@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using JoshWellControl.Models;
 
 namespace JoshWellControl.Services;
@@ -187,4 +188,54 @@ public sealed class TrajectoryService : ITrajectoryService
         }
         return 0.0;
     }
+    
+    /// <summary>
+    /// Returns TVD (m) at an arbitrary measured depth (m).
+    /// Assumes survey stations have Tvd_m populated. Clamps outside range.
+    /// </summary>
+    public double TvdFromMd(double md)
+    {
+        if (_surveys.Count == 0)
+            return 0.0;
+
+        // Clamp outside range
+        if (md <= _surveys[0].Md_m)
+            return _surveys[0].Tvd_m;
+        if (md >= _surveys[^1].Md_m)
+            return _surveys[^1].Tvd_m;
+
+        // Binary search for bracketing indices i..i+1 such that Md[i] <= md <= Md[i+1]
+        int lo = 0, hi = _surveys.Count - 1;
+        while (hi - lo > 1)
+        {
+            int mid = (lo + hi) >> 1;
+            if (_surveys[mid].Md_m <= md) lo = mid; else hi = mid;
+        }
+
+        var a = _surveys[lo];
+        var b = _surveys[hi];
+
+        double mdA = a.Md_m;
+        double mdB = b.Md_m;
+        double tvdA = a.Tvd_m;
+        double tvdB = b.Tvd_m;
+
+        if (mdB <= mdA + 1e-9) return tvdA; // guard degenerate
+
+        double t = (md - mdA) / (mdB - mdA);
+        return tvdA + t * (tvdB - tvdA);
+    }
+    
+    private IReadOnlyList<SurveyStation> _surveys = Array.Empty<SurveyStation>();
+
+    public void SetSurveys(IReadOnlyList<SurveyStation> surveys)
+    {
+        _surveys = surveys;
+    }
+
+    // Handy delegate the rest of the app can pass around (e.g., to the numeric engine)
+    public Func<double, double> TvdOfMd => md => TvdFromMd(md);
+
+    // Optional: expose shoe TVD via a shoe MD (if you store it)
+    public double ShoeTvd_m(double shoeMd) => TvdFromMd(shoeMd);
 }

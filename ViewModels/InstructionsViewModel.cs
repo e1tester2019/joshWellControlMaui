@@ -38,15 +38,15 @@ public sealed partial class InstructionsViewModel : ObservableObject
 			Settings = _state.Settings
 		};
 
-		var (ok, msg) = _engine.ValidateInputs(inputs);
-		if (!ok)
-		{
-			InstructionText = $"Validation failed: {msg}";
-			return;
-		}
+		//var (ok, msg) = _engine.ValidateInputs(inputs);
+		// if (!ok)
+		// {
+		// 	InstructionText = $"Validation failed: {msg}";
+		// 	return;
+		// }
 
-		var steps = _engine.Run(inputs);
-		InstructionText = _svc.Build(inputs, steps, _state.Window, StandLength_m, RecommendedSABP_kPa);
+		//var steps = _engine.Run(inputs);
+		//InstructionText = _svc.Build(inputs, steps, _state.Window, StandLength_m, RecommendedSABP_kPa);
 	}
 
 	[RelayCommand]
