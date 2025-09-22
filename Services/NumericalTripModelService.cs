@@ -13,6 +13,9 @@ namespace JoshWellControl.Services
     public sealed class NumericalTripModelService : INumericalTripModelService
     {
         private const double G = 9.80665; // m/s²
+        // inside NumericalTripModelService
+        private const double RhoAir_kgpm3 = 1.2;
+        private const double EPS = 1e-9;
 
         private readonly IGeometryService _geom;
 
@@ -49,21 +52,122 @@ namespace JoshWellControl.Services
         }
 
         // ---------- Internal Layer Model ----------
-        private enum Side { String, Annulus }
+        public enum Side { String, Annulus }
 
-        private sealed class Layer
+        public sealed class Layer
         {
             public double Rho;      // kg/m³
             public double TopMD;    // m along hole
             public double BottomMD; // m along hole
         }
+        
+        // --- SIMPLE helpers on Stack for length-based operations (MD, not volumes) ---
+        private static class StackOps
+        {
+            // Paint the interval [fromMD, toMD] with a new rho in the STRING stack (split + replace)
+            public static void PaintInterval(Stack stack, double fromMD, double toMD, double rho)
+            {
+                if (toMD <= fromMD) return;
+                var layers = stack.DebugLayers; // expose a read-only view or internal list if you have it
+                // Split layers at from & to, then overwrite those pieces with new rho
+                SplitAt(stack, fromMD);
+                SplitAt(stack, toMD);
+                for (int i = 0; i < layers.Count; i++)
+                {
+                    var L = layers[i];
+                    if (L.TopMD >= fromMD && L.BottomMD <= toMD)
+                        L.Rho = rho;
+                }
+            }
 
-        private sealed class Stack
+            // Remove 'len' from the bottom of the stack and return (rho,lenActual) of what was removed
+            public static (double rho, double len) TakeBottom(Stack stack, double len)
+            {
+                if (len <= 0) return (0, 0);
+                var layers = stack.DebugLayers;
+                if (layers.Count == 0) return (0, 0);
+
+                double remaining = len;
+                double lastRho = layers[^1].Rho;
+                double taken = 0;
+
+                while (remaining > 1e-9 && layers.Count > 0)
+                {
+                    var L = layers[^1];
+                    double span = L.BottomMD - L.TopMD;
+                    if (span <= 1e-9) { layers.RemoveAt(layers.Count - 1); continue; }
+
+                    double take = Math.Min(span, remaining);
+                    L.BottomMD -= take;
+                    taken += take;
+                    remaining -= take;
+
+                    if (L.BottomMD - L.TopMD <= 1e-9)
+                        layers.RemoveAt(layers.Count - 1);
+                    else
+                        lastRho = L.Rho;
+                }
+                return (lastRho, taken);
+            }
+
+            // Add a bottom slice (just above the bit) by length on the ANNULUS side
+            public static void AddBottomAtBit(Stack annulus, double bitMD, double rho, double len)
+            {
+                if (len <= 0) return;
+                var layers = annulus.DebugLayers;
+
+                // If last layer same rho, extend it; else append a new layer
+                if (layers.Count > 0 && Math.Abs(layers[^1].Rho - rho) < 1e-6)
+                {
+                    layers[^1].BottomMD = Math.Min(bitMD, layers[^1].BottomMD + len);
+                }
+                else
+                {
+                    layers.Add(new NumericalTripModelService.Layer { Rho = rho, TopMD = Math.Max(0, bitMD - len), BottomMD = bitMD });
+                }
+            }
+
+            // Grow the TOP of the ANNULUS by a length (backfill from surface)
+            public static void GrowTop(Stack annulus, double rho, double len)
+            {
+                if (len <= 0) return;
+                var layers = annulus.DebugLayers;
+                if (layers.Count > 0 && Math.Abs(layers[0].Rho - rho) < 1e-6)
+                {
+                    layers[0].TopMD = Math.Max(0, layers[0].TopMD - len);
+                }
+                else
+                {
+                    double oldTop = layers.Count > 0 ? layers[0].TopMD : 0.0;
+                    layers.Insert(0, new NumericalTripModelService.Layer { Rho = rho, TopMD = Math.Max(0, oldTop - len), BottomMD = oldTop });
+                }
+            }
+
+            // Split layers so there is a boundary exactly at md (no-op if already present)
+            private static void SplitAt(Stack stack, double md)
+            {
+                var Ls = stack.DebugLayers;
+                for (int i = 0; i < Ls.Count; i++)
+                {
+                    var L = Ls[i];
+                    if (md > L.TopMD + 1e-9 && md < L.BottomMD - 1e-9)
+                    {
+                        var right = new NumericalTripModelService.Layer { Rho = L.Rho, TopMD = md, BottomMD = L.BottomMD };
+                        L.BottomMD = md;
+                        Ls.Insert(i + 1, right);
+                        return;
+                    }
+                }
+            }
+        }
+
+        public sealed class Stack
         {
             private readonly Side _side;
             private readonly IGeometryService _geom;
             private readonly Func<double, double> _tvd;
             private readonly List<Layer> _L = new(); // ordered top->bottom (increasing MD)
+            public List<Layer> DebugLayers => _L;
 
             public Stack(Side side, IGeometryService geom, Func<double,double> tvdOfMd)
             {
@@ -229,6 +333,20 @@ namespace JoshWellControl.Services
             stringStack.SeedUniform(input.BaseMudDensity_kgpm3, 0.0, bitMD);
             annulusStack.SeedUniform(input.BaseMudDensity_kgpm3, 0.0, bitMD);
 
+            // 1) Place slug in STRING from 0 -> PlaceAtMD (does NOT move until bit reaches it)
+            if (input.SlugPlaceAtMD_m > 0 && input.SlugDensity_kgpm3 > 0)
+                StackOps.PaintInterval(stringStack, 0.0, Math.Min(bitMD, input.SlugPlaceAtMD_m), input.SlugDensity_kgpm3);
+            
+            // 2) One-time equalization ("allow the slug to balance itself")
+            EqualizeAcrossBit_Once(stringStack, annulusStack, ref sabp_kPa, bitMD, input.SlugTotalVolume_m3);
+            
+            //pull 100m
+            //take 100m of mud from the string and put it below the bit
+            //take 100m of mud from the annulus and put it below the bit
+            //backfill 100m of mud into the top of the annulus
+            
+            
+            
             // Slug metadata (does NOT move until contact)
             bool slugInjectedAtBit = false;
             double initialBitMD = bitMD;
@@ -336,5 +454,120 @@ namespace JoshWellControl.Services
 
             return results;
         }
+        
+        private void EqualizeAcrossBit_Once(Stack str, Stack ann, ref double sabp_kPa, double bitMD, double slugVolume)
+        {
+            // Compute pressures at bit on both sides
+            double Pstr = str.PressureAtBit_kPa(0, bitMD);         // string surface is 0 kPa
+            double Pann = ann.PressureAtBit_kPa(sabp_kPa, bitMD); // annulus has SABP at surface
+
+            double pitGain = (Pstr/Pann - 1) * slugVolume;
+            double slugDensity = str.DebugLayers.Max(x => x.Rho);
+            double originalDensity = str.DebugLayers.Min(x => x.Rho);
+            
+            RestructureStringForPitGain_StringOnly(str, bitMD, pitGain, slugDensity, originalDensity);
+            
+        }
+        
+
+
+        /// <summary>
+        /// Restructure the STRING ONLY using a known pit-gain volume:
+        /// - Insert an AIR layer at top equal to that volume (converted to length at the top).
+        /// - Shift the SLUG (same density) deeper by that length; keep its length/volume unchanged.
+        /// - Fill the remaining with BASE mud.
+        /// - Keep total MD span [0..bitMD].
+        /// - Annulus is untouched.
+        /// </summary>
+        internal void RestructureStringForPitGain_StringOnly(
+            Stack stringStack,
+            double bitMD,
+            double pitGainVolume_m3,
+            double slugRho_kgpm3,
+            double baseRho_kgpm3)
+        {
+            if (pitGainVolume_m3 <= EPS) return;
+
+            var layers = stringStack.DebugLayers;
+            if (layers.Count == 0) return;
+
+            // Convert PIT-GAIN VOLUME to an equivalent top length in the string.
+            // We use the geometry conversion referenced at the TOP of the string (MD ~ 0).
+            double topRefMD = Math.Max(0.0, layers[0].TopMD); // usually 0
+            double airLenTop_m = _geom.LengthForStringVolume_m(topRefMD, pitGainVolume_m3);
+            if (airLenTop_m <= EPS) return;
+
+            // 1) Find current slug span in STRING (by density match).
+            //    If not found, we’ll treat slug length as zero (no-op).
+            (double slugTop, double slugBot, bool found) = FindSlugSpan(layers, slugRho_kgpm3);
+            double slugLen = found ? Math.Max(0.0, slugBot - slugTop) : 0.0;
+
+            // 2) New target positions:
+            //    Air:   [0 .. airLenTop]
+            //    Slug:  [slugTop+airLenTop .. slugTop+airLenTop + slugLen] (clamped to fit)
+            //    Base:  rest of [0..bitMD] outside air & slug
+            double airTop = 0.0;
+            double airBot = Math.Min(bitMD, airLenTop_m);
+
+            // Provisional slug placement (shifted down by air length)
+            double sTop2 = Math.Max(airBot, slugTop + airLenTop_m);
+            double sBot2 = sTop2 + slugLen;
+
+            // If slug would run past the bit, slide it up but keep length
+            if (sBot2 > bitMD - EPS && slugLen > EPS)
+            {
+                sBot2 = bitMD;
+                sTop2 = Math.Max(airBot, sBot2 - slugLen);
+            }
+
+            // 3) Rebuild the string layer list: AIR, BASE(before), SLUG, BASE(after)
+            layers.Clear();
+
+            // Air at top
+            if (airBot - airTop > EPS)
+                layers.Add(new Layer { Rho = RhoAir_kgpm3, TopMD = airTop, BottomMD = airBot });
+
+            // Base before slug
+            if (sTop2 - airBot > EPS)
+                layers.Add(new Layer { Rho = baseRho_kgpm3, TopMD = airBot, BottomMD = sTop2 });
+
+            // Slug (unchanged length)
+            if (slugLen > EPS)
+                layers.Add(new Layer { Rho = slugRho_kgpm3, TopMD = sTop2, BottomMD = sTop2 + slugLen });
+
+            // Base after slug
+            double afterSlugTop = (slugLen > EPS) ? (sTop2 + slugLen) : airBot;
+            if (bitMD - afterSlugTop > EPS)
+                layers.Add(new Layer { Rho = baseRho_kgpm3, TopMD = afterSlugTop, BottomMD = bitMD });
+        }
+
+        /// <summary>
+        /// Scan layers (top->bottom) and return the contiguous span occupied by 'slugRho'.
+        /// </summary>
+        private static (double top, double bottom, bool found) FindSlugSpan(
+            List<Layer> layers, double slugRho, double tol = 1e-3)
+        {
+            double? t = null;
+            double? b = null;
+
+            foreach (var L in layers)
+            {
+                bool isSlug = Math.Abs(L.Rho - slugRho) < tol;
+                if (isSlug)
+                {
+                    if (t == null) t = L.TopMD;
+                    b = L.BottomMD;
+                }
+                else if (t != null)
+                {
+                    // we had a slug region and it ended
+                    break;
+                }
+            }
+
+            return (t ?? 0.0, b ?? 0.0, t.HasValue && b.HasValue && b.Value > (t.Value + EPS));
+        }
+        
+
     }
 }

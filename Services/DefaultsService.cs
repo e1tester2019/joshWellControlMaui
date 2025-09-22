@@ -52,7 +52,7 @@ public sealed class DefaultsService
         // TRIP SETTINGS
         state.Settings.StartMD_m     = 5100;
         state.Settings.EndMD_m       = 0;
-        state.Settings.Step_m        = 2.0;
+        state.Settings.Step_m        = 100;
         state.Settings.CrackFloatsPressure_kPa = 1250;
         state.Settings.BaseMudDensity_kgpm3 = 1315;
         state.Settings.DesiredOverKillDensity_kgpm3 = 30;
