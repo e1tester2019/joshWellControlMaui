@@ -413,7 +413,7 @@ namespace JoshWellControl.Services
                 // Mix one slice into the pocket below the bit (absolute MD)
                 double volMix = Math.Max(1e-12, vA + vS);
                 double rhoMix = (mA + mS) / volMix;
-                PocketOps.AddBelowBit(pocketLayers, oldBitMD, rhoMix, Math.Min(lenS, lenA));
+                PocketOps.AddBelowBit(pocketLayers, nextMD, rhoMix, Math.Min(lenS, lenA));
 
                 // B) RE-ANCHOR to new bit depth
                 bitMD = nextMD;
@@ -445,6 +445,28 @@ namespace JoshWellControl.Services
                 double P_ann_toBit_kPa   = annulusStack.PressureAtBit_kPa(0.0, bitMD);
                 double tdTvd             = tvdOfMd(input.StartBitMD_m); // TD TVD (fixed)
                 double P_pocket_toTD_kPa = PocketOps.PressureToTvd_kPa(pocketLayers, bitMD, tdTvd, tvdOfMd);
+                
+                double bTVD   = tvdOfMd(bitMD);
+                double remainTvd= Math.Max(0, tdTvd - bTVD);
+
+// pocket coverage check
+                double pocketTvdCovered = 0.0;
+                foreach (var L in pocketLayers)
+                {
+                    if (L.BottomMD <= bitMD + 1e-9) continue;
+                    double a = Math.Max(L.TopMD, bitMD);
+                    double b = L.BottomMD;
+                    double dv = Math.Max(0.0, tvdOfMd(b) - tvdOfMd(a));
+                    pocketTvdCovered += dv;
+                }
+
+// useful to see what the numbers are doing
+                Console.WriteLine(
+                    $"MD={bitMD:F0} TVD(bit)={bTVD:F1}  toTD={remainTvd:F1}  " +
+                    $"PocketTvdCovered={pocketTvdCovered:F1}  " +
+                    $"Pann_toBit={P_ann_toBit_kPa:F0} kPa  " +
+                    $"Ppocket_toTD={P_pocket_toTD_kPa:F0} kPa  " +
+                    $"SABP={sabp_kPa:F0} kPa");
 
                 // Target pressure at TD from target ECD
                 double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 * G * tdTvd / 1000.0;
