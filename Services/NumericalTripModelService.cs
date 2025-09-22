@@ -80,13 +80,20 @@ namespace JoshWellControl.Services
 			// Seed string: base mud everywhere, but inject a slug at the bottom sized by volume
 			stringStack.SeedUniform(input.Settings.BaseMudDensity_kgpm3, surfaceMD: 0.0, bitMD);
 
-			// …then overlay a TOP slug from surface downward by the requested volume
-			if (input.Slug.TotalVolume_m3 > 0)
+			// Seed string with base mud + placed slug (from 0m down to PlaceAtMD)
+			if (input.Slug.TotalVolume_m3 > 0 && input.Slug.PlaceAtMD_m > 0)
 			{
-				stringStack.OverlayTopSlug(
-					rhoSlug: input.Slug.Density_kgpm3,
-					slugVolume_m3: input.Slug.TotalVolume_m3,
+				SeedStringWithPlacedSlug(
+					stringStack,
+					baseRho: input.Settings.BaseMudDensity_kgpm3,
+					slugRho: input.Slug.Density_kgpm3,
+					placeAtMD: input.Slug.PlaceAtMD_m,  // e.g. 3415
 					bitMD: bitMD);
+			}
+			else
+			{
+				// No slug: just fill with base mud
+				stringStack.SeedUniform(input.Settings.BaseMudDensity_kgpm3, surfaceMD: 0.0, bitMD);
 			}
 
 			double backfillRemaining = input.Backfill.FixedVolume_m3;
@@ -219,6 +226,24 @@ namespace JoshWellControl.Services
 
 			return results;
 		}
+		
+		private static void SeedStringWithPlacedSlug(
+			LayerStack stringStack,
+			double baseRho, double slugRho,
+			double placeAtMD, // e.g., heel MD where you stopped pumping slug into the pipe
+			double bitMD)
+		{
+			stringStack.SeedUniform(baseRho, surfaceMD: 0.0, bitMD: bitMD);
+
+			// Clamp placement inside [0, bitMD]
+			var slugTop = 0.0;
+			var slugBottom = Math.Clamp(placeAtMD, 0.0, bitMD);
+			if (slugBottom <= slugTop) return;
+
+			// Replace the span [0, slugBottom] with slug rho
+			// Do it by carving the first layer(s)
+			stringStack.ReplaceTopSpan(slugTop, slugBottom, slugRho);
+		}
 
 		// ------------------- Core physics -------------------
 
@@ -296,6 +321,52 @@ namespace JoshWellControl.Services
 				_layers.Add(new Layer { Rho = rho, TopMD = surfaceMD, BottomMD = bitMD });
 			}
 			
+			// Replace a top span [topMD, bottomMD] with a new rho by splitting/rewriting layers
+			public void ReplaceTopSpan(double topMD, double bottomMD, double newRho)
+			{
+				if (bottomMD <= topMD) return;
+
+				// Remove any portion of existing layers that sits inside [topMD, bottomMD],
+				// then insert a single layer with newRho there, and keep the rest as-is.
+				var newLayers = new List<Layer>();
+				double cursor = 0.0;
+
+				foreach (var L in _layers)
+				{
+					// keep part below 'topMD'
+					if (L.TopMD < topMD)
+					{
+						var keepTop = L.TopMD;
+						var keepBot = Math.Min(L.BottomMD, topMD);
+						if (keepBot > keepTop) newLayers.Add(new Layer { Rho = L.Rho, TopMD = keepTop, BottomMD = keepBot });
+					}
+
+					// keep part above 'bottomMD'
+					if (L.BottomMD > bottomMD)
+					{
+						var keepTop = Math.Max(L.TopMD, bottomMD);
+						var keepBot = L.BottomMD;
+						// We’ll push after inserting slug; defer for now
+						newLayers.Add(new Layer { Rho = L.Rho, TopMD = keepTop, BottomMD = keepBot });
+					}
+				}
+
+				// Insert slug layer and then re-order + normalize
+				newLayers.Add(new Layer { Rho = newRho, TopMD = topMD, BottomMD = bottomMD });
+				_layers.Clear();
+				foreach (var L in newLayers.OrderBy(x => x.TopMD))
+					_layers.Add(L);
+
+				// keep contiguous with same rho
+				for (int i = _layers.Count - 2; i >= 0; i--)
+					if (Math.Abs(_layers[i].Rho - _layers[i + 1].Rho) < 1e-9 &&
+					    Math.Abs(_layers[i].BottomMD - _layers[i + 1].TopMD) < 1e-9)
+					{
+						_layers[i].BottomMD = _layers[i + 1].BottomMD;
+						_layers.RemoveAt(i + 1);
+					}
+			}
+			
 			// Find length ΔMD from 'topMD' such that VolumeInString(topMD, topMD+Δ) ≈ vol
 			private double LengthForVolumeAtTop(double topMD, double vol_m3)
 			{
@@ -338,23 +409,7 @@ namespace JoshWellControl.Services
 					_layers.Add(new Layer { Rho = baseRho, TopMD = slugBottom, BottomMD = bitMD });
 			}
 
-			public void ReplaceBottomWithSlug(double rhoSlug, double slugLen_m)
-			{
-				if (_layers.Count == 0) return;
-				var last = _layers[^1];
-				double len = Math.Min(slugLen_m, last.BottomMD - last.TopMD);
-				if (len <= 0) return;
-
-				// Split bottom piece
-				double slugTop = last.BottomMD - len;
-				var baseTop = last.TopMD;
-				var baseBottom = slugTop;
-
-				_layers.RemoveAt(_layers.Count - 1);
-				if (baseBottom > baseTop)
-					_layers.Add(new Layer { Rho = last.Rho, TopMD = baseTop, BottomMD = baseBottom });
-				_layers.Add(new Layer { Rho = rhoSlug, TopMD = slugTop, BottomMD = last.BottomMD });
-			}
+			// Seed string as uniform base, then overlay a placed slug as pumped from surface
 
 			public void ShrinkInHoleFromTop(double dL, double currentBitMD)
 			{
