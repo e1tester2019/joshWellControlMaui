@@ -5,6 +5,11 @@ using JoshWellControl.Models;
 
 namespace JoshWellControl.Services
 {
+    internal static class StackExtensions
+    {
+        public static double PressureAtBit_k_pa_safe(this NumericalTripModelService.Stack ann, double sabp_kPa, double bitMD)
+            => ann.PressureAtBit_kPa(sabp_kPa, bitMD);
+    }
     public interface INumericalTripModelService
     {
         List<TripStep> Run(NumericalTripModelService.TripInput input);
@@ -47,8 +52,9 @@ namespace JoshWellControl.Services
 
             // Initial SABP
             public double InitialSABP_kPa { get; init; } = 0.0;
-            
-            public Func<double /*fromMD*/, double /*toMD*/, double /*m3*/>? PipeDisplacement_m3 { get; init; }
+
+            // If provided, use this for OD displacement per step; otherwise compute from geometry
+            public Func<double /*newBitMD*/, double /*oldBitMD*/, double /*m3*/>? PipeDisplacement_m3 { get; init; }
         }
 
         // -------- Internal model --------
@@ -61,9 +67,7 @@ namespace JoshWellControl.Services
             public double BottomMD; // m
         }
 
-        /// <summary>
-        /// MD-stacked layers, top→bottom. Uses TVD(md) for hydrostatic.
-        /// </summary>
+        /// <summary>MD-stacked layers, top→bottom. Uses TVD(md) for hydrostatic.</summary>
         public sealed class Stack
         {
             private readonly Side _side;
@@ -73,10 +77,12 @@ namespace JoshWellControl.Services
 
             public Stack(Side side, IGeometryService geom, Func<double,double> tvdOfMd)
             {
-                _side = side; _geom = geom; _tvd = tvdOfMd;
+                _side = side;
+                _geom = geom;
+                _tvd  = tvdOfMd;
             }
 
-            public List<Layer> DebugLayers => _L; // for controlled internal helpers
+            public List<Layer> DebugLayers => _L;
 
             public void SeedUniform(double rho, double topMD, double bottomMD)
             {
@@ -84,93 +90,106 @@ namespace JoshWellControl.Services
                 _L.Add(new Layer { Rho = rho, TopMD = Math.Min(topMD, bottomMD), BottomMD = Math.Max(topMD, bottomMD) });
             }
 
+            /// <summary>Re-anchor stack to new bit MD preserving per-layer lengths.</summary>
             public void AdjustBit(double newBitMD)
             {
                 if (_L.Count == 0) return;
-                double total = _L.Sum(x => x.BottomMD - x.TopMD);
-                double newTop = Math.Max(0.0, newBitMD - total);
+                double totalLen = _L.Sum(x => x.BottomMD - x.TopMD);
+                double newTop   = Math.Max(0.0, newBitMD - totalLen);
+
                 double cursor = newTop;
                 foreach (var x in _L)
                 {
                     double len = x.BottomMD - x.TopMD;
-                    x.TopMD = cursor;
-                    x.BottomMD = cursor + len;
-                    cursor = x.BottomMD;
+                    x.TopMD    = cursor;
+                    x.BottomMD = (cursor += len);
                 }
             }
 
+            /// <summary>Shrink from the top by dL, then re-anchor bottoms at current bit.</summary>
             public void ShrinkFromTop(double dL, double currentBitMD)
             {
                 double rem = dL;
                 for (int i = 0; i < _L.Count && rem > 0; i++)
                 {
-                    var x = _L[i];
-                    double span = x.BottomMD - x.TopMD;
+                    var L = _L[i];
+                    double span = L.BottomMD - L.TopMD;
                     double take = Math.Min(span, rem);
-                    x.TopMD += take;
+                    L.TopMD += take;
                     rem -= take;
                 }
-                _L.RemoveAll(x => x.BottomMD - x.TopMD <= 1e-9);
-                // re-anchor bottoms to the bit
+                _L.RemoveAll(L => L.BottomMD - L.TopMD <= EPS);
                 AdjustBit(currentBitMD);
             }
 
-            /// <summary>Replace bottom-most length with new rho (inject at bit).</summary>
-            public void ReplaceBottomWith(double rho, double len, double bitMD)
+            /// <summary>Backfill at surface by volume (pushes column down, trims at bit).</summary>
+            public void AddBackfillFromSurface(double rho, double volume_m3, double bitMD)
             {
-                if (len <= 0 || _L.Count == 0) return;
+                if (volume_m3 <= 1e-12) return;
+                double len = _geom.LengthForAnnulusVolume_m(0.0, volume_m3);
+                if (len <= 1e-12) return;
 
-                var last = _L[^1];
-                double usable = Math.Min(len, last.BottomMD - last.TopMD);
-                double splitTop = last.BottomMD - usable;
+                var Ls = _L;
 
-                // split last
-                _L.RemoveAt(_L.Count - 1);
-                if (splitTop > last.TopMD)
-                    _L.Add(new Layer { Rho = last.Rho, TopMD = last.TopMD, BottomMD = splitTop });
-                _L.Add(new Layer { Rho = rho, TopMD = splitTop, BottomMD = last.BottomMD });
+                // Ensure top slice with desired rho at MD=0
+                if (Ls.Count == 0 || Math.Abs(Ls[0].TopMD) > 1e-9 || Math.Abs(Ls[0].Rho - rho) > 1e-6)
+                    Ls.Insert(0, new Layer { Rho = rho, TopMD = 0.0, BottomMD = 0.0 });
 
-                // if len exceeded bottom span, extend with new layer
-                double extra = len - usable;
-                if (extra > 1e-9)
-                    _L.Add(new Layer { Rho = rho, TopMD = Math.Max(0, bitMD - extra), BottomMD = bitMD });
+                // Extend top slice
+                Ls[0].BottomMD += len;
 
-                MergeNeighbors();
+                // Push everything else down-hole by +len
+                for (int i = 1; i < Ls.Count; i++)
+                {
+                    Ls[i].TopMD    += len;
+                    Ls[i].BottomMD += len;
+                }
+
+                EnsureInvariants(bitMD);
             }
 
-            /// <summary>Backfill at surface by volume (converted to top length).</summary>
-            public void AddBackfillFromSurface(double rho, double volume_m3)
-            {
-                if (volume_m3 <= 0) return;
-                var topMd = _L.Count > 0 ? _L[0].TopMD : 0.0;
-                double len = _geom.LengthForAnnulusVolume_m(topMd, volume_m3);
-
-                if (_L.Count > 0 && Math.Abs(_L[0].Rho - rho) < 1e-9)
-                    _L[0].TopMD = Math.Max(0.0, _L[0].TopMD - len);
-                else
-                    _L.Insert(0, new Layer { Rho = rho, TopMD = Math.Max(0.0, topMd - len), BottomMD = topMd });
-            }
-
-            /// <summary>
-            /// Volume required to keep the system full when pulling (use annulus capacity over pulled interval).
-            /// </summary>
-            public double RequiredBackfillForPull(double oldBitMD, double newBitMD)
-                => _geom.VolumeInAnnulus_m3(newBitMD, oldBitMD);
-
+            /// <summary>Annulus hydrostatic to bit (includes SABP if annulus), clamped to current bitMD.</summary>
             public double PressureAtBit_kPa(double sabp_kPa, double bitMD)
             {
                 double P = (_side == Side.Annulus ? sabp_kPa : 0.0);
 
-                foreach (var x in _L)
+                foreach (var L in _L)
                 {
-                    double a = Math.Max(0.0, Math.Min(x.TopMD, bitMD));
-                    double b = Math.Max(0.0, Math.Min(x.BottomMD, bitMD));
+                    double a = Math.Max(0.0, Math.Min(L.TopMD,    bitMD));
+                    double b = Math.Max(0.0, Math.Min(L.BottomMD, bitMD));
                     if (b <= a) continue;
 
                     double tvdA = _tvd(a);
                     double tvdB = _tvd(b);
-                    double dH = Math.Max(0.0, tvdB - tvdA);
-                    P += x.Rho * G * dH / 1000.0; // kPa
+                    double dH   = Math.Max(0.0, tvdB - tvdA);
+                    P += L.Rho * G * dH / 1000.0;
+                }
+                return P;
+            }
+
+            /// <summary>Total pressure to a target TVD (annulus only; uses SABP + layered hydrostatic).</summary>
+            public double PressureAtTvd_kPa(double sabp_kPa, double bitMD, double targetTvd)
+            {
+                if (_side != Side.Annulus) throw new InvalidOperationException("Only for annulus.");
+                double hTarget = Math.Min(Math.Max(0.0, targetTvd), Math.Max(0.0, _tvd(bitMD)));
+                if (hTarget <= 1e-12) return sabp_kPa;
+
+                double P   = sabp_kPa;
+                double acc = 0.0;
+
+                foreach (var L in _L)
+                {
+                    double a = Math.Max(0.0, Math.Min(L.TopMD,    bitMD));
+                    double b = Math.Max(0.0, Math.Min(L.BottomMD, bitMD));
+                    if (b <= a) continue;
+
+                    double tvdA = _tvd(a);
+                    double tvdB = _tvd(b);
+                    double seg  = Math.Min(hTarget - acc, Math.Max(0.0, tvdB - tvdA));
+                    if (seg <= 1e-12) break;
+
+                    P   += L.Rho * G * seg / 1000.0;
+                    acc += seg;
                 }
                 return P;
             }
@@ -178,75 +197,166 @@ namespace JoshWellControl.Services
             public double ESDkgpm3AtTvd(double targetTvd, double sabp_kPa, double bitMD)
             {
                 if (_side != Side.Annulus) throw new InvalidOperationException("ESD only defined on annulus.");
-                double bitTvd = _tvd(bitMD);
-                double h = Math.Min(Math.Max(0.0, targetTvd), Math.Max(0.0, bitTvd));
-                if (h <= 1e-9) return 0.0;
-
-                double P = sabp_kPa;
-                double acc = 0.0;
-
-                foreach (var x in _L)
-                {
-                    double a = Math.Max(0.0, Math.Min(x.TopMD, bitMD));
-                    double b = Math.Max(0.0, Math.Min(x.BottomMD, bitMD));
-                    if (b <= a) continue;
-
-                    double tvdA = _tvd(a);
-                    double tvdB = _tvd(b);
-                    double seg = Math.Min(h - acc, Math.Max(0.0, tvdB - tvdA));
-                    if (seg <= 1e-12) break;
-
-                    P   += x.Rho * G * seg / 1000.0;
-                    acc += seg;
-                    if (acc >= h - 1e-12) break;
-                }
-
+                double h = Math.Min(Math.Max(0.0, targetTvd), Math.Max(0.0, _tvd(bitMD)));
+                if (h <= 1e-12) return 0.0;
+                double P = PressureAtTvd_kPa(sabp_kPa, bitMD, targetTvd);
                 return (P * 1000.0) / (G * h);
             }
 
-            public (double top, double bottom)? BottomSpan()
-                => _L.Count == 0 ? null : (_L[^1].TopMD, _L[^1].BottomMD);
+            public double RequiredBackfillForPull(double oldBitMD, double newBitMD)
+                => _geom.VolumeInAnnulus_m3(newBitMD, oldBitMD);
 
-            public void MergeNeighbors()
+            public void EnsureInvariants(double bitMD)
             {
-                for (int i = _L.Count - 2; i >= 0; i--)
+                var Ls = _L;
+                if (Ls.Count == 0) return;
+
+                // Clamp, drop empties
+                foreach (var L in Ls)
                 {
-                    var a = _L[i];
-                    var b = _L[i + 1];
-                    if (Math.Abs(a.Rho - b.Rho) < 1e-9 &&
-                        Math.Abs(a.BottomMD - b.TopMD) < 1e-9)
+                    L.TopMD    = Math.Max(0.0, Math.Min(L.TopMD,    bitMD));
+                    L.BottomMD = Math.Max(0.0, Math.Min(L.BottomMD, bitMD));
+                }
+                Ls.RemoveAll(L => (L.BottomMD - L.TopMD) <= 1e-12);
+
+                // Sort
+                Ls.Sort((a, b) => a.TopMD.CompareTo(b.TopMD));
+
+                // Snap contiguity
+                if (Ls.Count > 0 && Math.Abs(Ls[0].TopMD) > 1e-9) Ls[0].TopMD = 0.0;
+                for (int i = 1; i < Ls.Count; i++)
+                    Ls[i].TopMD = Ls[i - 1].BottomMD;
+
+                // Merge identical-ρ neighbors
+                for (int i = 1; i < Ls.Count; )
+                {
+                    if (Math.Abs(Ls[i].Rho - Ls[i - 1].Rho) < 1e-6 &&
+                        Math.Abs(Ls[i].TopMD - Ls[i - 1].BottomMD) < 1e-9)
                     {
-                        a.BottomMD = b.BottomMD;
-                        _L.RemoveAt(i + 1);
+                        Ls[i - 1].BottomMD = Ls[i].BottomMD;
+                        Ls.RemoveAt(i);
                     }
+                    else i++;
                 }
             }
         }
 
-        // --------- Lightweight layer editing helpers (work on the stack’s internal list safely) ---------
+        // -------- Pocket (below-bit) helpers --------
+        private static class PocketOps
+        {
+            public static void AddBelowBit(List<Layer> pocket, double bitMD, double rho, double len)
+            {
+                if (len <= 1e-9) return;
+                double top = bitMD;
+                double bot = bitMD + len;
+
+                if (pocket.Count > 0)
+                {
+                    var last = pocket[^1];
+                    if (Math.Abs(last.Rho - rho) < 1e-6 && Math.Abs(last.BottomMD - top) < 1e-9)
+                    {
+                        last.BottomMD = bot;
+                        pocket[^1] = last;
+                        return;
+                    }
+                }
+                pocket.Add(new Layer { Rho = rho, TopMD = top, BottomMD = bot });
+            }
+
+            /// <summary>Hydrostatic from pocket between bit and target TVD, TVD computed per-layer via tvdOfMd.</summary>
+            public static double PressureToTvd_kPa(List<Layer> pocket, double bitMD, double targetTvd, Func<double,double> tvdOfMd)
+            {
+                double bitTvd = tvdOfMd(bitMD);
+                double remainingTvd = Math.Max(0.0, targetTvd - bitTvd);
+                if (remainingTvd <= 1e-9) return 0.0;
+
+                double PkPa = 0.0;
+                foreach (var L in pocket)
+                {
+                    if (L.BottomMD <= bitMD + 1e-9) continue; // entirely above bit
+
+                    double segTopMD = Math.Max(L.TopMD, bitMD);
+                    double segBotMD = L.BottomMD;
+                    if (segBotMD <= segTopMD + 1e-9) continue;
+
+                    double segTopTvd = tvdOfMd(segTopMD);
+                    double segBotTvd = tvdOfMd(segBotMD);
+                    double segTvd    = Math.Max(0.0, segBotTvd - segTopTvd);
+                    if (segTvd <= 1e-12) continue;
+
+                    double useTvd = Math.Min(remainingTvd, segTvd);
+                    PkPa += L.Rho * G * useTvd / 1000.0;
+
+                    remainingTvd -= useTvd;
+                    if (remainingTvd <= 1e-9) break;
+                }
+                return PkPa;
+            }
+        }
+
+        // -------- StackOps (mutations shared by string/annulus) --------
         private static class StackOps
         {
+            /// Take exactly `lenReq` from the bottom of a stack, returning (len, mass, vol).
+            public static (double len, double mass, double vol) TakeBottomMassByLen(
+                Stack stack, bool sideAnnulus, double lenReq, IGeometryService geom)
+            {
+                var Ls = stack.DebugLayers;
+                if (Ls.Count == 0 || lenReq <= 1e-9) return (0, 0, 0);
+
+                double remaining = lenReq;
+                double totLen = 0.0, totVol = 0.0, totMass = 0.0;
+
+                while (remaining > 1e-9 && Ls.Count > 0)
+                {
+                    var last = Ls[^1];
+                    double a   = last.TopMD;
+                    double b   = last.BottomMD;
+                    double span= b - a;
+                    if (span <= 1e-12) { Ls.RemoveAt(Ls.Count - 1); continue; }
+
+                    double take   = Math.Min(span, remaining);
+                    double segTop = b - take;
+                    double segBot = b;
+
+                    double segVol = sideAnnulus ? geom.VolumeInAnnulus_m3(segTop, segBot)
+                                                : geom.VolumeInString_m3 (segTop, segBot);
+                    double segMass = last.Rho * segVol;
+
+                    totLen  += take;
+                    totVol  += segVol;
+                    totMass += segMass;
+
+                    last.BottomMD -= take;
+                    if (last.BottomMD - last.TopMD <= 1e-12) Ls.RemoveAt(Ls.Count - 1);
+
+                    remaining -= take;
+                }
+
+                return (totLen, totMass, totVol);
+            }
+
             public static void PaintInterval(Stack stack, double fromMD, double toMD, double rho)
             {
                 if (toMD <= fromMD) return;
-                var layers = stack.DebugLayers;
                 SplitAt(stack, fromMD);
                 SplitAt(stack, toMD);
-                for (int i = 0; i < layers.Count; i++)
+                var Ls = stack.DebugLayers;
+                for (int i = 0; i < Ls.Count; i++)
                 {
-                    var L = layers[i];
+                    var L = Ls[i];
                     if (L.TopMD >= fromMD && L.BottomMD <= toMD)
                         L.Rho = rho;
                 }
             }
 
-            private static void SplitAt(Stack stack, double md)
+            public static void SplitAt(Stack stack, double md)
             {
                 var Ls = stack.DebugLayers;
                 for (int i = 0; i < Ls.Count; i++)
                 {
                     var L = Ls[i];
-                    if (md > L.TopMD + 1e-9 && md < L.BottomMD - 1e-9)
+                    if (md > L.TopMD + EPS && md < L.BottomMD - EPS)
                     {
                         var right = new Layer { Rho = L.Rho, TopMD = md, BottomMD = L.BottomMD };
                         L.BottomMD = md;
@@ -257,13 +367,13 @@ namespace JoshWellControl.Services
             }
         }
 
-        // --------- Core Run ---------
+        // -------- Core Run --------
         public List<TripStep> Run(TripInput input)
         {
             var tvdOfMd = input.TvdOfMd;
 
-            double bitMD    = input.StartBitMD_m;
-            double step     = Math.Max(0.1, input.Step_m);
+            double bitMD   = input.StartBitMD_m;
+            double step    = Math.Max(0.1, input.Step_m);
             double sabp_kPa = input.InitialSABP_kPa;
 
             // Stacks
@@ -271,129 +381,105 @@ namespace JoshWellControl.Services
             var annulusStack = new Stack(Side.Annulus, _geom, tvdOfMd);
 
             // Seed: base mud everywhere
-            stringStack.SeedUniform(input.BaseMudDensity_kgpm3, 0.0, bitMD);
+            stringStack.SeedUniform (input.BaseMudDensity_kgpm3, 0.0, bitMD);
             annulusStack.SeedUniform(input.BaseMudDensity_kgpm3, 0.0, bitMD);
 
-            // Place slug in STRING 0..PlaceAtMD (does not move until the bit reaches it)
+            // Place slug in STRING 0..PlaceAtMD
             if (input.SlugPlaceAtMD_m > 0 && input.SlugDensity_kgpm3 > 0)
                 StackOps.PaintInterval(stringStack, 0.0, Math.Min(bitMD, input.SlugPlaceAtMD_m), input.SlugDensity_kgpm3);
 
-            // One-time equalization to create pit gain and re-stripe the string (air/slug/base) without touching annulus
+            // One-time equalization to create pit gain & re-stripe the string (air/slug/base)
             EqualizeAcrossBit_Once(stringStack, annulusStack, ref sabp_kPa, bitMD, input.SlugTotalVolume_m3);
 
-            bool slugInjectedAtBit = false;
-            double initialBitMD = bitMD;
-            double backfillRemaining = Math.Max(0, input.FixedBackfillVolume_m3);
+            // Track slug for UI/debug (optional)
+            var slug0 = FindSlugSpan(stringStack.DebugLayers, input.SlugDensity_kgpm3);
 
-            var results = new List<TripStep>(capacity: (int)Math.Ceiling((bitMD - input.EndMD_m) / step) + 8);
+            double backfillRemaining = Math.Max(0, input.FixedBackfillVolume_m3);
+            var results = new List<TripStep>(capacity:(int)Math.Ceiling((bitMD - input.EndMD_m)/step) + 8);
+
+            var pocketLayers = new List<Layer>();
 
             while (bitMD > input.EndMD_m + 1e-9)
             {
                 double nextMD = Math.Max(input.EndMD_m, bitMD - step);
-                double dL = bitMD - nextMD; // pulled this step
+                double dL     = bitMD - nextMD;
 
-                // 1) Pull pipe: shrink string from top; re-anchor annulus to new bit depth
-                stringStack.ShrinkFromTop(dL, bitMD);
-                annulusStack.AdjustBit(nextMD);
+                double oldBitMD = bitMD; // carve in the OLD frame
 
-                // 2) Backfill annulus by pipe OD displacement (using annulus volume over pulled interval)
-                //double need = annulusStack.RequiredBackfillForPull(bitMD, nextMD);
-                double need = input.PipeDisplacement_m3?.Invoke(nextMD, bitMD) 
-                              ?? annulusStack.RequiredBackfillForPull(bitMD, nextMD); // fallback to current behavior
-                if (need > 0)
+                // A) CARVE out of bottoms (string & annulus), measure mass/volumes
+                var (lenS, mS, vS) = StackOps.TakeBottomMassByLen(stringStack,  sideAnnulus:false, lenReq:dL, geom:_geom);
+                var (lenA, mA, vA) = StackOps.TakeBottomMassByLen(annulusStack, sideAnnulus:true,  lenReq:dL, geom:_geom);
+
+                // Mix one slice into the pocket below the bit (absolute MD)
+                double volMix = Math.Max(1e-12, vA + vS);
+                double rhoMix = (mA + mS) / volMix;
+                PocketOps.AddBelowBit(pocketLayers, oldBitMD, rhoMix, Math.Min(lenS, lenA));
+
+                // B) RE-ANCHOR to new bit depth
+                bitMD = nextMD;
+                annulusStack.AdjustBit(bitMD);
+                stringStack.AdjustBit(bitMD);
+                annulusStack.EnsureInvariants(bitMD);
+
+                // C) BACKFILL from surface for the step’s displacement
+                double need = input.PipeDisplacement_m3?.Invoke(bitMD, oldBitMD)
+                           ??  annulusStack.RequiredBackfillForPull(oldBitMD, bitMD);
+
+                if (need > 1e-12)
                 {
-                    if (backfillRemaining > 0)
+                    double v = Math.Min(need, backfillRemaining);
+                    if (v > 1e-12)
                     {
-                        double v = Math.Min(need, backfillRemaining);
-                        annulusStack.AddBackfillFromSurface(input.BackfillDensity_kgpm3, v);
-                        need -= v;
+                        annulusStack.AddBackfillFromSurface(input.BackfillDensity_kgpm3, v, bitMD);
                         backfillRemaining -= v;
+                        need -= v;
                     }
+
                     if (need > 1e-12 && input.SwitchToBaseAfterFixed)
-                        annulusStack.AddBackfillFromSurface(input.BaseMudDensity_kgpm3, need);
+                        annulusStack.AddBackfillFromSurface(input.BaseMudDensity_kgpm3, need, bitMD);
+
+                    annulusStack.EnsureInvariants(bitMD);
                 }
 
-                // 3) When the bit reaches the placed slug, inject the remaining slug at the bottom (once)
-                if (!slugInjectedAtBit && input.SlugTotalVolume_m3 > 0 && input.SlugPlaceAtMD_m > 0)
-                {
-                    if (nextMD <= input.SlugPlaceAtMD_m + 1e-6)
-                    {
-                        // Remaining slug length still inside the hole (it “stayed put” while pulling)
-                        double pulledFromTop = Math.Max(0.0, initialBitMD - nextMD);
-                        double slugLenLeft = Math.Max(0.0, input.SlugPlaceAtMD_m - pulledFromTop);
-                        if (slugLenLeft > 0)
-                            stringStack.ReplaceBottomWith(input.SlugDensity_kgpm3, slugLenLeft, nextMD);
-                        slugInjectedAtBit = true;
-                    }
-                }
+                // D) PRESSURES / SABP
+                double P_ann_toBit_kPa   = annulusStack.PressureAtBit_kPa(0.0, bitMD);
+                double tdTvd             = tvdOfMd(input.StartBitMD_m); // TD TVD (fixed)
+                double P_pocket_toTD_kPa = PocketOps.PressureToTvd_kPa(pocketLayers, bitMD, tdTvd, tvdOfMd);
 
-                // 4) Choke control
-                if (!slugInjectedAtBit)
-                {
-                    // BEFORE slug contact: hold target ESD at bit
-                    double bitTVD = tvdOfMd(nextMD);
-                    double P_ann_noSABP = annulusStack.PressureAtBit_kPa(0.0, nextMD);
-                    double targetP_kPa  = input.TargetESDAtBit_kgpm3 * G * bitTVD / 1000.0;
-                    sabp_kPa = Math.Max(0.0, targetP_kPa - P_ann_noSABP);
-                }
-                else
-                {
-                    // AFTER slug contact: relax SABP toward equalization (MVP)
-                    double P_ann = annulusStack.PressureAtBit_kPa(sabp_kPa, nextMD);
-                    double P_str = stringStack.PressureAtBit_kPa(0.0, nextMD);
-                    double delta = (P_ann - P_str);
-                    if (delta > 1e-3)
-                        sabp_kPa = Math.Max(0.0, sabp_kPa - 0.25 * delta); // simple relaxation
-                }
+                // Target pressure at TD from target ECD
+                double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 * G * tdTvd / 1000.0;
+                sabp_kPa = Math.Max(0.0, targetP_TD_kPa - (P_ann_toBit_kPa + P_pocket_toTD_kPa));
 
-                // 5) Record
-                double bitTvd  = tvdOfMd(nextMD);
-                double esdBit  = annulusStack.ESDkgpm3AtTvd(bitTvd,          sabp_kPa, nextMD);
-                double esdShoe = annulusStack.ESDkgpm3AtTvd(input.ShoeTvd_m, sabp_kPa, nextMD);
-
-                double slugTop = double.NaN, slugBot = double.NaN;
-                if (slugInjectedAtBit)
-                {
-                    var span = stringStack.BottomSpan();
-                    if (span.HasValue) { slugTop = span.Value.top; slugBot = span.Value.bottom; }
-                }
-                else if (input.SlugPlaceAtMD_m > 0)
-                {
-                    // Report the planned in-hole span (0..PlaceAtMD shortened by pulling), clamped at bit
-                    double pulledFromTop = Math.Max(0.0, initialBitMD - nextMD);
-                    slugTop = 0.0;
-                    slugBot = Math.Max(0.0, Math.Min(input.SlugPlaceAtMD_m, nextMD) - pulledFromTop);
-                }
+                // E) RECORD
+                double bitTvd  = tvdOfMd(bitMD);
+                double esdBit  = annulusStack.ESDkgpm3AtTvd(bitTvd,         sabp_kPa, bitMD);
+                double esdShoe = annulusStack.ESDkgpm3AtTvd(input.ShoeTvd_m, sabp_kPa, bitMD);
+                double esdTD   = annulusStack.ESDkgpm3AtTvd(tdTvd,          sabp_kPa, bitMD);
 
                 results.Add(new TripStep
                 {
-                    BitMD_m = nextMD,
+                    BitMD_m = bitMD,
                     BitTVD_m = bitTvd,
                     SABP_kPa = sabp_kPa,
                     ESDatBit_kgpm3 = esdBit,
                     ESDatShoe_kgpm3 = esdShoe,
-                    SlugTopMD_m = slugTop,
-                    SlugBottomMD_m = slugBot,
-                    BackfillRemaining_m3 = Math.Max(0.0, backfillRemaining)
+                    BackfillRemaining_m3 = Math.Max(0.0, backfillRemaining),
+                    ESDatTD_kgpm3 = esdTD,
+                    ESDatBottom_kgpm3 = esdShoe,
                 });
-
-                bitMD = nextMD;
             }
 
             return results;
         }
 
-        // -------- One-time equalization to create pit gain and re-stripe the string (air/slug/base) --------
+        // -------- One-time equalization to create pit gain and re-stripe the string --------
         private void EqualizeAcrossBit_Once(Stack str, Stack ann, ref double sabp_kPa, double bitMD, double slugVolume)
         {
-            // Pressures at bit
-            double Pstr = str.PressureAtBit_kPa(0.0, bitMD);        // string surface = 0 kPa
-            double Pann = ann.PressureAtBit_kPa(sabp_kPa, bitMD);   // annulus has SABP at surface
+            double Pstr = str.PressureAtBit_kPa(0.0,    bitMD);
+            double Pann = ann.PressureAtBit_k_pa_safe(sabp_kPa: sabp_kPa, bitMD: bitMD); // helper below
 
-            // Pit gain from pressure ratio *entered slug volume* (your chosen heuristic)
             double pitGain = (Pann <= EPS) ? 0.0 : (Pstr / Pann - 1.0) * Math.Max(0.0, slugVolume);
 
-            // Get densities present in the string now (max ≈ slug, min ≈ base)
             double slugDensity = str.DebugLayers.Count == 0 ? 0.0 : str.DebugLayers.Max(x => x.Rho);
             double baseDensity = str.DebugLayers.Count == 0 ? 0.0 : str.DebugLayers.Min(x => x.Rho);
 
@@ -401,84 +487,48 @@ namespace JoshWellControl.Services
         }
 
         /// <summary>
-        /// Restructure STRING using known pit-gain volume:
-        /// - Insert AIR at top (volume→length via string capacity at top).
-        /// - Shift the slug (same length/density) deeper by that length.
-        /// - Fill the rest with BASE density.
-        /// - Keep total MD span [0..bitMD]. Annulus remains untouched.
+        /// Restructure STRING using known pit-gain volume (AIR at top, shift slug, fill with BASE).
+        /// Keeps total span [0..bitMD]. Annulus remains untouched.
         /// </summary>
         internal void RestructureStringForPitGain_StringOnly(
-            Stack stringStack,
-            double bitMD,
-            double pitGainVolume_m3,
-            double slugRho_kgpm3,
-            double baseRho_kgpm3)
+            Stack stringStack, double bitMD, double pitGainVolume_m3, double slugRho_kgpm3, double baseRho_kgpm3)
         {
             if (pitGainVolume_m3 <= EPS) return;
 
             var layers = stringStack.DebugLayers;
             if (layers.Count == 0) return;
 
-            // Convert pit gain volume to top length in string
-            double topRefMD = Math.Max(0.0, layers[0].TopMD); // typically 0
-            double airLenTop_m = _geom.LengthForStringVolume_m(topRefMD, pitGainVolume_m3);
+            double airLenTop_m = _geom.LengthForStringVolume_m(Math.Max(0.0, layers[0].TopMD), pitGainVolume_m3);
             if (airLenTop_m <= EPS) return;
 
-            // Find current slug span
             var (slugTop, slugBot, found) = FindSlugSpan(layers, slugRho_kgpm3);
             double slugLen = found ? Math.Max(0.0, slugBot - slugTop) : 0.0;
 
-            // New placements
             double airTop = 0.0;
             double airBot = Math.Min(bitMD, airLenTop_m);
 
             double sTop2 = Math.Max(airBot, slugTop + airLenTop_m);
             double sBot2 = sTop2 + slugLen;
 
-            // keep slug inside hole
-            if (sBot2 > bitMD - EPS && slugLen > EPS)
-            {
-                sBot2 = bitMD;
-                sTop2 = Math.Max(airBot, sBot2 - slugLen);
-            }
+            if (sBot2 > bitMD - EPS && slugLen > EPS) { sBot2 = bitMD; sTop2 = Math.Max(airBot, sBot2 - slugLen); }
 
-            // Rebuild: AIR, BASE(before), SLUG, BASE(after)
             layers.Clear();
-
-            if (airBot - airTop > EPS)
-                layers.Add(new Layer { Rho = RhoAir_kgpm3, TopMD = airTop, BottomMD = airBot });
-
-            if (sTop2 - airBot > EPS)
-                layers.Add(new Layer { Rho = baseRho_kgpm3, TopMD = airBot, BottomMD = sTop2 });
-
-            if (slugLen > EPS)
-                layers.Add(new Layer { Rho = slugRho_kgpm3, TopMD = sTop2, BottomMD = sTop2 + slugLen });
-
+            if (airBot - airTop > EPS) layers.Add(new Layer { Rho = RhoAir_kgpm3, TopMD = airTop, BottomMD = airBot });
+            if (sTop2 - airBot > EPS)  layers.Add(new Layer { Rho = baseRho_kgpm3, TopMD = airBot, BottomMD = sTop2 });
+            if (slugLen > EPS)         layers.Add(new Layer { Rho = slugRho_kgpm3, TopMD = sTop2, BottomMD = sTop2 + slugLen });
             double afterTop = (slugLen > EPS) ? (sTop2 + slugLen) : airBot;
-            if (bitMD - afterTop > EPS)
-                layers.Add(new Layer { Rho = baseRho_kgpm3, TopMD = afterTop, BottomMD = bitMD });
+            if (bitMD - afterTop > EPS) layers.Add(new Layer { Rho = baseRho_kgpm3, TopMD = afterTop, BottomMD = bitMD });
         }
 
-        private static (double top, double bottom, bool found) FindSlugSpan(
-            List<Layer> layers, double slugRho, double tol = 1e-3)
+        private static (double top, double bottom, bool found) FindSlugSpan(List<Layer> layers, double slugRho, double tol = 1e-3)
         {
-            double? t = null;
-            double? b = null;
-
+            double? t = null, b = null;
             foreach (var L in layers)
             {
                 bool isSlug = Math.Abs(L.Rho - slugRho) < tol;
-                if (isSlug)
-                {
-                    if (t == null) t = L.TopMD;
-                    b = L.BottomMD;
-                }
-                else if (t != null)
-                {
-                    break;
-                }
+                if (isSlug) { if (t == null) t = L.TopMD; b = L.BottomMD; }
+                else if (t != null) break;
             }
-
             return (t ?? 0.0, b ?? 0.0, t.HasValue && b.HasValue && b.Value > (t.Value + EPS));
         }
     }

@@ -10,4 +10,10 @@ public sealed class TripStep
 	public double SlugTopMD_m { get; init; }
 	public double SlugBottomMD_m { get; init; }
 	public double BackfillRemaining_m3 { get; init; }
+	
+	public double BottomTVD_m { get; set; }
+	public double ESDatBottom_kgpm3 { get; set; }
+	
+	public double ESDatTD_kgpm3 { get; set; }      // <-- NEW
+
 }

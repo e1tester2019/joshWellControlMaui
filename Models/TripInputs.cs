@@ -10,4 +10,6 @@ public sealed class TripInputs
 	public BackfillPlan Backfill { get; set; } = new();
 	public TripSettings Settings { get; set; } = new();
 	public PressureWindow Window { get; set; } = new();
+	
+	public required double HoleBottomMD_m { get; init; }  // open-hole bottom MD (usually initial bit MD)
 }

@@ -108,5 +108,6 @@ public sealed partial class SimulationViewModel : ObservableObject
 		Backfill = _state.Backfill,
 		Settings = _state.Settings,
 		Window = _state.Window,
+		HoleBottomMD_m = _state.DrillString.Max(x => x.ToMD_m),
 	};
 }

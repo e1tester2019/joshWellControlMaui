@@ -38,27 +38,29 @@
         <!-- Results table -->
         <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="6">
             <!-- Table header -->
-            <Grid ColumnDefinitions="*,*,*,*,*,*,*" Padding="0,0,0,6">
+            <Grid ColumnDefinitions="*,*,*,*,*,*,*,*" Padding="0,0,0,6">
                 <Label Text="Bit MD (m)" FontAttributes="Bold"/>
                 <Label Grid.Column="1" Text="Bit TVD (m)" FontAttributes="Bold"/>
                 <Label Grid.Column="2" Text="ESD @ Bit" FontAttributes="Bold"/>
                 <Label Grid.Column="3" Text="ESD @ Shoe" FontAttributes="Bold"/>
-                <Label Grid.Column="4" Text="SABP (kPa)" FontAttributes="Bold"/>
-                <Label Grid.Column="5" Text="Slug Bottom in Pipe (m)" FontAttributes="Bold"/>
-                <Label Grid.Column="6" Text="Backfill Left (m³)" FontAttributes="Bold"/>
+                <Label Grid.Column="4" Text="ESD @ TD" FontAttributes="Bold"/> 
+                <Label Grid.Column="5" Text="SABP (kPa)" FontAttributes="Bold"/>
+                <Label Grid.Column="6" Text="Slug Bottom in Pipe (m)" FontAttributes="Bold"/>
+                <Label Grid.Column="7" Text="Backfill Left (m³)" FontAttributes="Bold"/>
             </Grid>
 
             <CollectionView Grid.Row="1" ItemsSource="{Binding Steps}">
                 <CollectionView.ItemTemplate>
                     <DataTemplate>
-                        <Grid ColumnDefinitions="*,*,*,*,*,*,*" ColumnSpacing="8" Padding="0,4">
+                        <Grid ColumnDefinitions="*,*,*,*,*,*,*,*" ColumnSpacing="8" Padding="0,4">
                             <Label Text="{Binding BitMD_m, StringFormat='{}{0:F1}'}" />
                             <Label Grid.Column="1" Text="{Binding BitTVD_m, StringFormat='{}{0:F1}'}" />
                             <Label Grid.Column="2" Text="{Binding ESDatBit_kgpm3, StringFormat='{}{0:F0} kg/m³'}" />
                             <Label Grid.Column="3" Text="{Binding ESDatShoe_kgpm3, StringFormat='{}{0:F0} kg/m³'}" />
-                            <Label Grid.Column="4" Text="{Binding SABP_kPa, StringFormat='{}{0:F0}'}" />
-                            <Label Grid.Column="5" Text="{Binding SlugTopMD_m, StringFormat='{}{0:F1}'}" />
-                            <Label Grid.Column="6" Text="{Binding BackfillRemaining_m3, StringFormat='{}{0:F2}'}" />
+                            <Label Grid.Column="4" Text="{Binding ESDatBottom_kgpm3, StringFormat='{}{0:F0} kg/m³'}" />
+                            <Label Grid.Column="5" Text="{Binding SABP_kPa, StringFormat='{}{0:F0}'}" />
+                            <Label Grid.Column="6" Text="{Binding SlugBottomMD_m, StringFormat='{}{0:F1}'}" />
+                            <Label Grid.Column="7" Text="{Binding BackfillRemaining_m3, StringFormat='{}{0:F2}'}" />
                         </Grid>
                     </DataTemplate>
                 </CollectionView.ItemTemplate>

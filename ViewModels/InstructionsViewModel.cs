@@ -35,7 +35,9 @@ public sealed partial class InstructionsViewModel : ObservableObject
 			Annulus = _state.Annulus,
 			Slug = _state.Slug,
 			Backfill = _state.Backfill,
-			Settings = _state.Settings
+			Settings = _state.Settings,
+			Window = _state.Window,
+			HoleBottomMD_m = _state.DrillString.Max(x => x.ToMD_m),
 		};
 
 		//var (ok, msg) = _engine.ValidateInputs(inputs);
