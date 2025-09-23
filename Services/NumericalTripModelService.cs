@@ -251,6 +251,116 @@ namespace JoshWellControl.Services
 					else i++;
 				}
 			}
+
+			private static (double PkPa, double covTvd) IntegrateAnnulusToTvd_kPa(
+				NumericalTripModelService.Stack ann,
+				double sabp_kPa,
+				double bitMD,
+				double targetTvd,
+				Func<double, double> tvdOfMd)
+			{
+				// Cover from surface to min(bitTVD, targetTvd)
+				double bitTvd = tvdOfMd(bitMD);
+				double h = Math.Max(0.0, Math.Min(targetTvd, bitTvd));
+				if (h <= EPS) return (sabp_kPa, 0.0);
+
+				double P = sabp_kPa; // SABP applies at surface only
+				double acc = 0.0;
+
+				foreach (var L in ann.DebugLayers)
+				{
+					// intersect layer with [0 .. bitMD]
+					double a = Math.Max(0.0, Math.Min(L.TopMD, bitMD));
+					double b = Math.Max(0.0, Math.Min(L.BottomMD, bitMD));
+					if (b <= a + 1e-12) continue;
+
+					double tvdA = tvdOfMd(a);
+					double tvdB = tvdOfMd(b);
+					double segH = Math.Max(0.0, tvdB - tvdA);
+					if (segH <= 1e-12) continue;
+
+					double use = Math.Min(h - acc, segH);
+					if (use <= 1e-12) break;
+
+					P += L.Rho * G * use / 1000.0;
+					acc += use;
+					if (h - acc <= 1e-12) break;
+				}
+
+				return (P, acc);
+			}
+
+			private static (double PkPa, double covTvd) IntegratePocketFromBitToTvd_kPa(
+				List<NumericalTripModelService.Layer> pocket,
+				double bitMD,
+				double targetTvd,
+				Func<double, double> tvdOfMd)
+			{
+				double bitTvd = tvdOfMd(bitMD);
+				if (targetTvd <= bitTvd + 1e-12) return (0.0, 0.0);
+
+				double h = targetTvd - bitTvd; // only below-bit column
+				double P = 0.0;
+				double acc = 0.0;
+
+				// Only layers with BottomMD > bitMD; integrate in MD order
+				foreach (var L in pocket)
+				{
+					if (L.BottomMD <= bitMD + 1e-12) continue;
+
+					double a = Math.Max(L.TopMD, bitMD);
+					double b = L.BottomMD;
+					if (b <= a + 1e-12) continue;
+
+					double tvdA = tvdOfMd(a);
+					double tvdB = tvdOfMd(b);
+					double segH = Math.Max(0.0, tvdB - tvdA);
+					if (segH <= 1e-12) continue;
+
+					double use = Math.Min(h - acc, segH);
+					P += L.Rho * G * use / 1000.0;
+					acc += use;
+					if (h - acc <= 1e-12) break;
+				}
+
+				return (P, acc);
+			}
+
+			public static double ESD_kgpm3_WithCoverageCheck(
+				NumericalTripModelService.Stack annulus,
+				List<NumericalTripModelService.Layer> pocket,
+				double sabp_kPa,
+				double bitMD,
+				double targetTvd,
+				Func<double, double> tvdOfMd,
+				string dbgPrefix = "")
+			{
+				// Piece A: surface → min(bit, target)
+				var (Pann, H1) = Stack.IntegrateAnnulusToTvd_kPa(annulus, sabp_kPa, bitMD, targetTvd, tvdOfMd);
+
+				// Piece B: bit → target (only if target is below bit)
+				var (Ppok, H2) = Stack.IntegratePocketFromBitToTvd_kPa(pocket, bitMD, targetTvd, tvdOfMd);
+
+				double cov = H1 + H2; // total TVD we actually covered
+				double miss = Math.Max(0.0, targetTvd - cov);
+				double Ptot = Pann + Ppok;
+
+				// Optional: loud debug so you can see coverage every step
+				System.Diagnostics.Debug.WriteLine(
+					$"{dbgPrefix} targetTVD={targetTvd:F1}  H1(ann)={H1:F1}  H2(pocket)={H2:F1}  miss={miss:F6}  " +
+					$"Pann={Pann:F0} kPa  Ppok={Ppok:F0} kPa  Ptot={Ptot:F0} kPa");
+
+				// Assert coverage; if we’re short (due to pocket gap), you’ll see it immediately.
+				if (miss > 1e-6)
+				{
+					System.Diagnostics.Debug.WriteLine(
+						$"{dbgPrefix} WARNING: TVD coverage short by {miss:F6} m (check pocket continuity or MD→TVD mapping).");
+				}
+
+				// ESD = total pressure / (g * targetTVD)
+				double H = Math.Max(targetTvd, 1e-12);
+				return (Ptot * 1000.0) / (G * H);
+			}
 		}
 
 		// -------- Pocket (below-bit) helpers --------
@@ -351,8 +461,8 @@ namespace JoshWellControl.Services
 					if (last.BottomMD - last.TopMD <= 1e-12) Ls.RemoveAt(Ls.Count - 1);
 
 					remaining -= take;
-					Console.WriteLine($"{(sideAnnulus?"ANN":"STR")} take {take:F1}m  [{segTop:F1}-{segBot:F1}] " + 
-					                  $"V={segVol:F3} m3  rho={last.Rho:F1}  dM={segMass:F1}kg");
+					//Console.WriteLine($"{(sideAnnulus ? "ANN" : "STR")} take {take:F1}m  [{segTop:F1}-{segBot:F1}] " +
+					  //                $"V={segVol:F3} m3  rho={last.Rho:F1}  dM={segMass:F1}kg");
 				}
 
 				return (totLen, totMass, totVol);
@@ -422,60 +532,197 @@ namespace JoshWellControl.Services
 
 			var pocketLayers = new List<Layer>();
 
+			#region oldLoop
+
+			// while (bitMD > input.EndMD_m + 1e-9)
+			// {
+			// 	double nextMD = Math.Max(input.EndMD_m, bitMD - step);
+			// 	double dL = bitMD - nextMD;
+			// 	double oldBitMD = bitMD; // carve in the OLD frame
+			//
+			// 	// --- A) carve in OLD frame ---
+			// 	var (lenS, mS, vS) =
+			// 		StackOps.TakeBottomMassByLen(stringStack, sideAnnulus: false, lenReq: dL, geom: _geom);
+			//
+			// 	var (lenA, mA, vA) =
+			// 		StackOps.TakeBottomMassByLen(annulusStack, sideAnnulus: true, lenReq: dL, geom: _geom);
+			// 	var steelDisplacement = _geom.SteelArea_m2(bitMD) * (oldBitMD - bitMD);
+			// 	vA += steelDisplacement;
+			//
+			// 	// Decide float state at the *old* bit (use the pressure WITHOUT changing stacks)
+			// 	double Pann_bit = annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD);
+			// 	double Pstr_bit = stringStack.PressureAtBit_kPa(0.0, oldBitMD);
+			// 	bool floatClosed = (Pstr_bit <= input.CrackFloatPressure_kPa);
+			//
+			// 	// --- pocket slice for THIS step ---
+			// 	double mPocket, vPocket, lenPocket;
+			// 	if (floatClosed)
+			// 	{
+			// 		// CLOSED: string does NOT drain into pocket; pocket slice comes only from annulus bottom
+			// 		mPocket = mA;
+			// 		vPocket = vA;
+			// 		lenPocket = lenA; // typically == dL
+			// 	}
+			// 	else
+			// 	{
+			// 		// OPEN: normal draining — both sides contribute to the pocket
+			// 		mPocket = mA + mS;
+			// 		vPocket = vA + vS;
+			// 		lenPocket = Math.Min(lenA, lenS); // ≈ dL
+			// 	}
+			//
+			// 	double rhoMix = (vPocket > 1e-12) ? (mPocket / vPocket) : input.BaseMudDensity_kgpm3;
+			// 	PocketOps.AddBelowBit(pocketLayers, oldBitMD, rhoMix, lenPocket);
+			//
+			// 	// --- B) re-anchor to new bit ---
+			// 	bitMD = nextMD;
+			// 	annulusStack.AdjustBit(bitMD);
+			// 	stringStack.AdjustBit(bitMD);
+			// 	annulusStack.EnsureInvariants(bitMD);
+			//
+			// 	// --- C) backfill need for this step ---
+			// 	double displacementPerMeter = (floatClosed) ? _geom.StringArea_m2(0) : _geom.SteelArea_m2(0);
+			// 	double need = displacementPerMeter * (oldBitMD - bitMD);
+			//
+			// 	// fill from kill then base — this ONLY updates the annulus stack (top), not the pocket
+			// 	if (need > 1e-12)
+			// 	{
+			// 		double useKill = need;
+			// 		if (useKill > 1e-12)
+			// 		{
+			// 			annulusStack.AddBackfillFromSurface(input.BackfillDensity_kgpm3, useKill, bitMD);
+			// 			backfillRemaining -= useKill;
+			// 			need -= useKill;
+			// 		}
+			//
+			// 		if (need > 1e-12 && input.SwitchToBaseAfterFixed)
+			// 		{
+			// 			annulusStack.AddBackfillFromSurface(input.BaseMudDensity_kgpm3, need, bitMD);
+			// 			need = 0.0;
+			// 		}
+			//
+			// 		annulusStack.EnsureInvariants(bitMD);
+			// 	}
+			//
+			// 	// D) PRESSURES / SABP
+			// 	double P_ann_toBit_kPa = annulusStack.PressureAtBit_kPa(0.0, bitMD);
+			// 	double tdTvd = tvdOfMd(input.StartBitMD_m); // TD TVD (fixed)
+			// 	double P_pocket_toTD_kPa = PocketOps.PressureToTvd_kPa(pocketLayers, bitMD, tdTvd, tvdOfMd);
+			//
+			// 	double bTVD = tvdOfMd(bitMD);
+			// 	double remainTvd = Math.Max(0, tdTvd - bTVD);
+			//
+			// 	// pocket coverage check
+			// 	double pocketTvdCovered = 0.0;
+			// 	foreach (var L in pocketLayers)
+			// 	{
+			// 		if (L.BottomMD <= bitMD + 1e-9) continue;
+			// 		double a = Math.Max(L.TopMD, bitMD);
+			// 		double b = L.BottomMD;
+			// 		double dv = Math.Max(0.0, tvdOfMd(b) - tvdOfMd(a));
+			// 		pocketTvdCovered += dv;
+			// 	}
+			//
+			// 	// useful to see what the numbers are doing
+			// 	// Console.WriteLine(
+			// 	// 	$"MD={bitMD:F0} TVD(bit)={bTVD:F1}  toTD={remainTvd:F1}  " +
+			// 	// 	$"PocketTvdCovered={pocketTvdCovered:F1}  " +
+			// 	// 	$"Pann_toBit={P_ann_toBit_kPa:F0} kPa  " +
+			// 	// 	$"Ppocket_toTD={P_pocket_toTD_kPa:F0} kPa  " +
+			// 	// 	$"SABP={sabp_kPa:F0} kPa  " +
+			// 	// 	$"BackFillRemaining={backfillRemaining}m3  " +
+			// 	// 	$"Need={need:F5}m3");
+			//
+			// 	// Target pressure at TD from target ECD
+			// 	double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 * G * tdTvd / 1000.0;
+			// 	sabp_kPa = Math.Max(0.0, targetP_TD_kPa - (P_ann_toBit_kPa + P_pocket_toTD_kPa));
+			//
+			// 	// E) RECORD
+			// 	// double bitTvd = tvdOfMd(bitMD);
+			// 	// double esdBit = annulusStack.ESDkgpm3AtTvd(bitTvd, sabp_kPa, bitMD);
+			// 	// double esdShoe = annulusStack.ESDkgpm3AtTvd(input.ShoeTvd_m, sabp_kPa, bitMD);
+			// 	// double esdTD = annulusStack.ESDkgpm3AtTvd(tdTvd, sabp_kPa, bitMD);
+			// 	
+			// 	double bitTvd = tvdOfMd(nextMD);
+			// 	double esdBit  = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, nextMD, bitTvd, tvdOfMd, "BIT:");
+			// 	double esdShoe = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, nextMD, input.ShoeTvd_m, tvdOfMd, "SHOE:");
+			// 	double esdTD   = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, nextMD, tdTvd, tvdOfMd, "TD:");
+			//
+			// 	results.Add(new TripStep
+			// 	{
+			// 		BitMD_m = bitMD,
+			// 		BitTVD_m = bitTvd,
+			// 		SABP_kPa = sabp_kPa,
+			// 		ESDatBit_kgpm3 = esdBit,
+			// 		ESDatShoe_kgpm3 = esdShoe,
+			// 		BackfillRemaining_m3 = Math.Max(0.0, backfillRemaining),
+			// 		ESDatTD_kgpm3 = esdTD,
+			// 		ESDatBottom_kgpm3 = esdShoe,
+			// 	});
+			// }
+
+			#endregion
+			Console.WriteLine($"START bitMD={input.StartBitMD_m}, endMD={input.EndMD_m}, step={input.Step_m}");
+			#region newLoop
+			int i = 0;
 			while (bitMD > input.EndMD_m + 1e-9)
 			{
 				double nextMD = Math.Max(input.EndMD_m, bitMD - step);
 				double dL = bitMD - nextMD;
-				double oldBitMD = bitMD; // carve in the OLD frame
+				double oldBitMD = bitMD;
+				
+				if (i == 0)
+				{
+					Console.WriteLine($"Iter0 oldBitMD={oldBitMD}, nextMD={nextMD}");
+					i++;
+				}
 
-				// --- A) carve in OLD frame ---
-				var (lenS, mS, vS) =
-					StackOps.TakeBottomMassByLen(stringStack, sideAnnulus: false, lenReq: dL, geom: _geom);
-
-				var (lenA, mA, vA) =
-					StackOps.TakeBottomMassByLen(annulusStack, sideAnnulus: true, lenReq: dL, geom: _geom);
-				var steelDisplacement = _geom.SteelArea_m2(bitMD) * (oldBitMD - bitMD);
-				vA += steelDisplacement;
-
-				// Decide float state at the *old* bit (use the pressure WITHOUT changing stacks)
+				// 1) Decide float state BEFORE any carve (stacks unchanged here)
 				double Pann_bit = annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD);
 				double Pstr_bit = stringStack.PressureAtBit_kPa(0.0, oldBitMD);
 				bool floatClosed = (Pstr_bit <= input.CrackFloatPressure_kPa);
 
-				// --- pocket slice for THIS step ---
-				double mPocket, vPocket, lenPocket;
-				if (floatClosed)
+				// 2) Carve only what actually feeds the pocket for THIS step
+				double mPocket = 0, vPocket = 0;
+				double lenPocket = 0;
+				double mA = 0, vA = 0, lenA = 0, mS = 0, vS = 0, lenS = 0;
+
+				if (!floatClosed)
 				{
-					// CLOSED: string does NOT drain into pocket; pocket slice comes only from annulus bottom
-					mPocket = mA;
-					vPocket = vA;
-					lenPocket = lenA; // typically == dL
-				}
-				else
-				{
-					// OPEN: normal draining — both sides contribute to the pocket
+					// OPEN: both sides drain
+					(lenS, mS, vS) = StackOps.TakeBottomMassByLen(stringStack, false, dL, _geom);
+					(lenA, mA, vA) = StackOps.TakeBottomMassByLen(annulusStack, true, dL, _geom);
 					mPocket = mA + mS;
 					vPocket = vA + vS;
 					lenPocket = Math.Min(lenA, lenS); // ≈ dL
 				}
+				else
+				{
+					// CLOSED: only annulus flows to pocket; do NOT carve string
+					(lenA, mA, vA) = StackOps.TakeBottomMassByLen(annulusStack, true, dL, _geom);
+					mPocket = mA;
+					vPocket = vA;
+					lenPocket = lenA; // ≈ dL
+				}
 
 				double rhoMix = (vPocket > 1e-12) ? (mPocket / vPocket) : input.BaseMudDensity_kgpm3;
-				PocketOps.AddBelowBit(pocketLayers, oldBitMD, rhoMix, lenPocket);
 
-				// --- B) re-anchor to new bit ---
+				// 3) Re-anchor first...
 				bitMD = nextMD;
 				annulusStack.AdjustBit(bitMD);
 				stringStack.AdjustBit(bitMD);
 				annulusStack.EnsureInvariants(bitMD);
 
-				// --- C) backfill need for this step ---
-				double displacementPerMeter = (floatClosed) ? _geom.StringArea_m2(0) : _geom.SteelArea_m2(0);
-				double need = displacementPerMeter * (oldBitMD - bitMD);
+				// ...then append the pocket AT THE NEW BIT
+				PocketOps.AddBelowBit(pocketLayers, bitMD, rhoMix, lenPocket);
 
-				// fill from kill then base — this ONLY updates the annulus stack (top), not the pocket
+				// 4) Surface backfill need for this step (geometry per your rules)
+				double perMeter = floatClosed ? _geom.StringArea_m2(bitMD) : _geom.SteelArea_m2(bitMD);
+				double need = perMeter * dL;
+
 				if (need > 1e-12)
 				{
-					double useKill = need;
+					double useKill = Math.Min(need, backfillRemaining);
 					if (useKill > 1e-12)
 					{
 						annulusStack.AddBackfillFromSurface(input.BackfillDensity_kgpm3, useKill, bitMD);
@@ -492,44 +739,22 @@ namespace JoshWellControl.Services
 					annulusStack.EnsureInvariants(bitMD);
 				}
 
-				// D) PRESSURES / SABP
+				// 5) Pressures and SABP using updated stacks and pocket
 				double P_ann_toBit_kPa = annulusStack.PressureAtBit_kPa(0.0, bitMD);
-				double tdTvd = tvdOfMd(input.StartBitMD_m); // TD TVD (fixed)
+				double tdTvd = tvdOfMd(input.StartBitMD_m);
 				double P_pocket_toTD_kPa = PocketOps.PressureToTvd_kPa(pocketLayers, bitMD, tdTvd, tvdOfMd);
 
-				double bTVD = tvdOfMd(bitMD);
-				double remainTvd = Math.Max(0, tdTvd - bTVD);
-
-				// pocket coverage check
-				double pocketTvdCovered = 0.0;
-				foreach (var L in pocketLayers)
-				{
-					if (L.BottomMD <= bitMD + 1e-9) continue;
-					double a = Math.Max(L.TopMD, bitMD);
-					double b = L.BottomMD;
-					double dv = Math.Max(0.0, tvdOfMd(b) - tvdOfMd(a));
-					pocketTvdCovered += dv;
-				}
-
-				// useful to see what the numbers are doing
-				Console.WriteLine(
-					$"MD={bitMD:F0} TVD(bit)={bTVD:F1}  toTD={remainTvd:F1}  " +
-					$"PocketTvdCovered={pocketTvdCovered:F1}  " +
-					$"Pann_toBit={P_ann_toBit_kPa:F0} kPa  " +
-					$"Ppocket_toTD={P_pocket_toTD_kPa:F0} kPa  " +
-					$"SABP={sabp_kPa:F0} kPa" +
-					$"BackFillRemaining={backfillRemaining}m3 +" +
-					$"Need={need:F5}m3");
-
-				// Target pressure at TD from target ECD
 				double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 * G * tdTvd / 1000.0;
 				sabp_kPa = Math.Max(0.0, targetP_TD_kPa - (P_ann_toBit_kPa + P_pocket_toTD_kPa));
 
-				// E) RECORD
+				// 6) ESDs + record (bitMD is already nextMD)
 				double bitTvd = tvdOfMd(bitMD);
-				double esdBit = annulusStack.ESDkgpm3AtTvd(bitTvd, sabp_kPa, bitMD);
-				double esdShoe = annulusStack.ESDkgpm3AtTvd(input.ShoeTvd_m, sabp_kPa, bitMD);
-				double esdTD = annulusStack.ESDkgpm3AtTvd(tdTvd, sabp_kPa, bitMD);
+				double esdBit = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, bitTvd,
+					tvdOfMd, "BIT:");
+				double esdShoe = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD,
+					input.ShoeTvd_m, tvdOfMd, "SHOE:");
+				double esdTD = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, tdTvd,
+					tvdOfMd, "TD:");
 
 				results.Add(new TripStep
 				{
@@ -544,6 +769,8 @@ namespace JoshWellControl.Services
 				});
 			}
 
+			#endregion
+			Console.WriteLine($"Produced {results.Count} steps");
 			return results;
 		}
 
