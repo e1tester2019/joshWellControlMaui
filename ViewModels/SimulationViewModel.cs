@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using JoshWellControl.Models;
 using JoshWellControl.Services;
 
@@ -12,6 +15,7 @@ using System.Collections.ObjectModel;
 public sealed partial class SimulationViewModel : ObservableObject
 {
 	[ObservableProperty] private ObservableCollection<TripStep> steps = new();
+	[ObservableProperty] private ObservableCollection<TripStepRowVM> debugSteps = new();
 	[ObservableProperty] private bool canRun = true;
 	[ObservableProperty] private string validationMessage = "";
 
@@ -69,6 +73,26 @@ public sealed partial class SimulationViewModel : ObservableObject
 		});
 		
 		Steps = new ObservableCollection<TripStep>(results);
+		
+		// Build once, off-UI (or on UI, but in memory first)
+		var vmList = new List<TripStepRowVM>(results.Count);
+
+		for (int i = 0; i < results.Count; i++)
+		{
+			try
+			{
+				vmList.Add(new TripStepRowVM(results[i]));
+			}
+			catch (Exception ex)
+			{
+				System.Diagnostics.Debug.WriteLine($"VM build failed at index {i}: {ex}");
+				throw; // keep this during debugging so you see the real stack
+			}
+		}
+
+// Now assign to the property the CollectionView binds to
+		DebugSteps = new ObservableCollection<TripStepRowVM>(vmList);
+		OnPropertyChanged(nameof(DebugSteps));
 	}
 	
 	private static double PipeDispFromSections(
@@ -97,6 +121,7 @@ public sealed partial class SimulationViewModel : ObservableObject
 	private void Clear()
 	{
 		Steps.Clear();
+		DebugSteps.Clear();
 		ValidationMessage = "Cleared.";
 	}
 

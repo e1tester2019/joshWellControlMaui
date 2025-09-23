@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace JoshWellControl.Models;
 
 public sealed class TripInputs

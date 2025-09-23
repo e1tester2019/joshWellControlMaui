@@ -1,4 +1,6 @@
+using System;
 using System.Collections.ObjectModel;
+using System.Linq;
 using Microsoft.Maui.Storage;
 using JoshWellControl.Models;
 using JoshWellControl.Services;
@@ -36,7 +38,7 @@ public sealed class DefaultsService
         // SURVEYS (heel at 2600 m; lateral TVD ≈ 2381.97 m)
         state.Surveys.Clear();
         state.Surveys.Add(new SurveyStation { Md_m = 0,    Inc_deg = 0,  Azi_deg = 0,  Tvd_m = 0 });
-        state.Surveys.Add(new SurveyStation { Md_m = 2000, Inc_deg = 0,  Azi_deg = 0,  Tvd_m = 2000 });
+        state.Surveys.Add(new SurveyStation { Md_m = 2890, Inc_deg = 0,  Azi_deg = 0,  Tvd_m = 2890 });
         state.Surveys.Add(new SurveyStation { Md_m = 3415, Inc_deg = 90, Azi_deg = 0,  Tvd_m = 3223 });
         state.Surveys.Add(new SurveyStation { Md_m = 5100, Inc_deg = 90, Azi_deg = 0,  Tvd_m = 3223 });
 

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace JoshWellControl.Models;
 
 public sealed class TripStep
@@ -13,7 +15,10 @@ public sealed class TripStep
 	
 	public double BottomTVD_m { get; set; }
 	public double ESDatBottom_kgpm3 { get; set; }
-	
 	public double ESDatTD_kgpm3 { get; set; }      // <-- NEW
+	
+	// NEW: rich details for the row
+	public IReadOnlyList<DebugKV> Details { get; init; } = [];
+	public IReadOnlyList<LayerRow> Layers { get; init; } = [];
 
 }
