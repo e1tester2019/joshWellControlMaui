@@ -25,13 +25,13 @@ public sealed class DefaultsService
         state.DrillString.Add(new DrillStringSection
         {
             FromMD_m = 0,
-            ToMD_m = 5100,
+            ToMD_m = 5768,
             Tubular = new Tubular
             {
                 Name = "DP",
-                OuterDiameter_mm = 114.3,
-                InnerDiameter_mm = 95.5,
-                Length_m = 5100
+                OuterDiameter_mm = 103.354,
+                InnerDiameter_mm = 78.985,
+                Length_m = 5768
             }
         });
 
@@ -40,24 +40,24 @@ public sealed class DefaultsService
         state.Surveys.Add(new SurveyStation { Md_m = 0,    Inc_deg = 0,  Azi_deg = 0,  Tvd_m = 0 });
         state.Surveys.Add(new SurveyStation { Md_m = 2890, Inc_deg = 0,  Azi_deg = 0,  Tvd_m = 2890 });
         state.Surveys.Add(new SurveyStation { Md_m = 3415, Inc_deg = 90, Azi_deg = 0,  Tvd_m = 3223 });
-        state.Surveys.Add(new SurveyStation { Md_m = 5100, Inc_deg = 90, Azi_deg = 0,  Tvd_m = 3223 });
+        state.Surveys.Add(new SurveyStation { Md_m = 5768, Inc_deg = 90, Azi_deg = 0,  Tvd_m = 3223 });
 
         // ANNULUS (casing 0–620; open hole 620–5000)
         state.Annulus.Clear();
-        state.Annulus.Add(new AnnulusSection { FromMD_m = 0,   ToMD_m = 620,  HoleOrCasingOD_mm = 161.7, Name = "Casing" });
-        state.Annulus.Add(new AnnulusSection { FromMD_m = 620, ToMD_m = 5100, HoleOrCasingOD_mm = 159.0, Name = "Open Hole" });
+        state.Annulus.Add(new AnnulusSection { FromMD_m = 0,   ToMD_m = 2432,  HoleOrCasingOD_mm = 161.7, Name = "Casing" });
+        state.Annulus.Add(new AnnulusSection { FromMD_m = 2432, ToMD_m = 5100, HoleOrCasingOD_mm = 159.0, Name = "Open Hole" });
 
         // WINDOW (pore/frac at lateral TVD)
         state.Window.Pore = new GradientPoint { TVD_m = 3223, Gradient_kgpm3perm = 1500 };
         state.Window.Frac = new GradientPoint { TVD_m = 3223, Gradient_kgpm3perm = 2000 };
         
         // TRIP SETTINGS
-        state.Settings.StartMD_m     = 5100;
+        state.Settings.StartMD_m     = 5768;
         state.Settings.EndMD_m       = 0;
         state.Settings.Step_m        = 100;
-        state.Settings.CrackFloatsPressure_kPa = 1250;
-        state.Settings.BaseMudDensity_kgpm3 = 1315;
-        state.Settings.DesiredOverKillDensity_kgpm3 = 30;
+        state.Settings.CrackFloatsPressure_kPa = 2100;
+        state.Settings.BaseMudDensity_kgpm3 = 1400;
+        state.Settings.DesiredOverKillDensity_kgpm3 = 20;
         state.Settings.PorePressurePlusOverKill_kgpm3 = (state.Window.Pore?.Gradient_kgpm3perm ?? 0) + state.Settings.DesiredOverKillDensity_kgpm3;
         
         // TRIP PLAN defaults (slug & backfill)
@@ -74,7 +74,7 @@ public sealed class DefaultsService
         state.Slug.PipeKillMudWeightDiff_kgpm3 =
             state.Slug.Density_kgpm3 - state.Settings.BaseMudDensity_kgpm3;
 
-        state.Slug.KillPipePressure_kPa = 5284;
+        state.Slug.KillPipePressure_kPa = 2347;
         state.Slug.KillAnnularPressure_kPa = state.Slug.KillWellPressure_kPa - state.Slug.KillPipePressure_kPa;
         
         // BACKFILL
@@ -84,7 +84,7 @@ public sealed class DefaultsService
             var length = x.Length_m;
             return length * displacement;
         });
-        state.Backfill.BackfillDensity_kgpm3    = 1516;
+        state.Backfill.BackfillDensity_kgpm3    = 1550;
         state.Backfill.SwitchToBaseAfterFixed = true;
         
         state.Settings.InitialSABP_kPa = (state.Settings.PorePressurePlusOverKill_kgpm3 - state.Settings.BaseMudDensity_kgpm3) * state.Slug.PlaceAtTVD_m * 0.00981;

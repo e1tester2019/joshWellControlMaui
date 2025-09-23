@@ -10,23 +10,26 @@
 		<Label Text="{Binding Header}" FontAttributes="Bold" FontSize="18" />
 
 		<ScrollView Grid.Row="1">
-			<Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="16">
-				<!-- KVs -->
-				<VerticalStackLayout Grid.Column="0"
-				                     BindableLayout.ItemsSource="{Binding Step.Details}">
-					<BindableLayout.ItemTemplate>
-						<DataTemplate x:DataType="models:DebugKV">
-							<Grid ColumnDefinitions="150,*" ColumnSpacing="8" Padding="0,4">
-								<Label Text="{Binding Key}" FontAttributes="Bold" />
-								<Label Grid.Column="1" Text="{Binding Value}" />
-							</Grid>
-						</DataTemplate>
-					</BindableLayout.ItemTemplate>
-				</VerticalStackLayout>
-
-
-				<!-- Layers (Pocket) -->
-				<VerticalStackLayout Grid.Column="1" Grid.Row="0" Spacing="8">
+			<Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+				<Grid Grid.Column="0" RowDefinitions ="Auto,*">
+					<!-- KVs -->
+					<VerticalStackLayout Grid.Row="0"
+					                     BindableLayout.ItemsSource="{Binding Step.Details}">
+						<BindableLayout.ItemTemplate>
+							<DataTemplate x:DataType="models:DebugKV">
+								<Grid ColumnDefinitions="150,*" ColumnSpacing="8" Padding="0,4">
+									<Label Text="{Binding Key}" FontAttributes="Bold" />
+									<Label Grid.Column="1" Text="{Binding Value}" />
+								</Grid>
+							</DataTemplate>
+						</BindableLayout.ItemTemplate>
+					</VerticalStackLayout>
+				
+					<GraphicsView Grid.Row="1" Grid.RowSpan="3" x:Name="WellView" />
+				</Grid>
+				<Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto">
+									<!-- Layers (Pocket) -->
+				<VerticalStackLayout Grid.Row="0" Spacing="8">
 					<Label Text="Layers (Pocket)" FontAttributes="Bold"/>
 					<!-- Totals -->
 					<Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="5">
@@ -61,7 +64,7 @@
 					</VerticalStackLayout>
 				</VerticalStackLayout>
 				<!-- Layers (String) -->
-				<VerticalStackLayout Grid.Column="1" Grid.Row="1" Spacing="8">
+				<VerticalStackLayout Grid.Row="1" Spacing="8">
 					<Label Text="Layers (String)" FontAttributes="Bold" />
 					<!-- Totals -->
 					<Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="5" >
@@ -96,7 +99,7 @@
 					</VerticalStackLayout>
 				</VerticalStackLayout>
 				<!-- Layers (Annulus) -->
-				<VerticalStackLayout Grid.Column="1" Grid.Row="2" Spacing="8">
+				<VerticalStackLayout Grid.Row="2" Spacing="8">
 					<Label Text="Layers (Annulus)" FontAttributes="Bold"/>
 					<!-- Totals -->
 					<Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="5">
@@ -130,9 +133,9 @@
 						</BindableLayout.ItemTemplate>
 					</VerticalStackLayout>
 				</VerticalStackLayout>
+				</Grid>
 			</Grid>
 		</ScrollView>
-
 		<Button Grid.Row="2" Text="Close" Command="{Binding CloseCommand}" HorizontalOptions="Fill" />
 	</Grid>
 </ContentPage>

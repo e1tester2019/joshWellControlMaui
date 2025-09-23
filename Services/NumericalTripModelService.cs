@@ -632,6 +632,7 @@ namespace JoshWellControl.Services
 			var results = new List<TripStep>(capacity: (int)Math.Ceiling((bitMD - input.EndMD_m) / step) + 8);
 
 			var pocketLayers = new List<Layer>();
+			var endOfWellTD = tvdOfMd(input.StartBitMD_m);
 
 			#region newLoop
 
@@ -782,11 +783,14 @@ namespace JoshWellControl.Services
 					BitMD_m = bitMD,
 					BitTVD_m = bitTvd,
 					SABP_kPa = sabp_kPa,
+					ShoeTVD_m = input.ShoeTvd_m,
+					BottomTVD_m = endOfWellTD,
 					ESDatBit_kgpm3 = esdBit,
 					ESDatShoe_kgpm3 = esdShoe,
 					BackfillRemaining_m3 = Math.Max(0.0, backfillRemaining),
 					ESDatTD_kgpm3 = esdTD,
 					ESDatBottom_kgpm3 = esdShoe,
+					BaseMud_kgpm3 = input.BaseMudDensity_kgpm3,
 					// diagnostics / UI
 					Details = kvs,
 					LayersPocket = pocketRows,
