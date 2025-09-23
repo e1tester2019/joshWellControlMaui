@@ -9,5 +9,5 @@ public sealed class LayerRow
 	public double BottomTVD { get; init; }
 	public double Rho_kgpm3 { get; init; }
 	public double Volume_m3 { get; init; }
-	public double DetaHydroStaticPressure_kPa {get; set;}
+	public double DeltaHydroStaticPressure_kPa { get; set; }
 }

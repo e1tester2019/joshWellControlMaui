@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using JoshWellControl.Services;
 
 namespace JoshWellControl.Models;
 
@@ -20,5 +21,11 @@ public sealed class TripStep
 	// NEW: rich details for the row
 	public IReadOnlyList<DebugKV> Details { get; init; } = [];
 	public IReadOnlyList<LayerRow> Layers { get; init; } = [];
-
+	public List<LayerRow> LayersPocket { get; set; }
+	public List<LayerRow> LayersAnnulus { get; set; }
+	public List<LayerRow> LayersString { get; set; }
+	public NumericalTripModelService.LayerTotals TotalsPocket { get; set; }
+	public NumericalTripModelService.LayerTotals TotalsAnnulus { get; set; }
+	public NumericalTripModelService.LayerTotals TotalsString { get; set; }
+	
 }

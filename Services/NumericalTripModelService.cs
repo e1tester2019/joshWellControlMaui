@@ -27,16 +27,35 @@ namespace JoshWellControl.Services
 		public NumericalTripModelService(IGeometryService geom) => _geom = geom;
 
 		// -------- Public input DTO --------
-		
+
 		// put this inside NumericalTripModelService (same file), outside Run(), or as a private nested type
 		private record StepState(
-			double OldBitMD, double BitMD, double DL, double BitTvd,
-			bool FloatClosed, double CrackFloat_kPa, double PstrBit_kPa, double PannBit_kPa,
-			double VS, double MS, double VA, double MA, double LenPocket, double RhoMix,
-			double PocketTvdCovered, double RemainTvd,
-			double P_ann_toBit_kPa, double P_pocket_toTD_kPa, double TargetP_TD_kPa, double SABP_kPa,
-			double NeedBeforeFill_m3, double UsedKill_m3, double UsedBase_m3, double BackfillRemaining_m3
+			double OldBitMD,
+			double BitMD,
+			double DL,
+			double BitTvd,
+			bool FloatClosed,
+			double CrackFloat_kPa,
+			double PstrBit_kPa,
+			double PannBit_kPa,
+			double VS,
+			double MS,
+			double VA,
+			double MA,
+			double LenPocket,
+			double RhoMix,
+			double PocketTvdCovered,
+			double RemainTvd,
+			double P_ann_toBit_kPa,
+			double P_pocket_toTD_kPa,
+			double TargetP_TD_kPa,
+			double SABP_kPa,
+			double NeedBeforeFill_m3,
+			double UsedKill_m3,
+			double UsedBase_m3,
+			double BackfillRemaining_m3
 		);
+
 		public sealed class TripInput
 		{
 			// Geometry / mapping
@@ -87,14 +106,14 @@ namespace JoshWellControl.Services
 		/// <summary>MD-stacked layers, top→bottom. Uses TVD(md) for hydrostatic.</summary>
 		public sealed class Stack
 		{
-			private readonly Side _side;
+			public Side Side { get; }
 			private readonly IGeometryService _geom;
 			private readonly Func<double, double> _tvd;
 			private readonly List<Layer> _L = new(); // ordered top->bottom (increasing MD)
 
 			public Stack(Side side, IGeometryService geom, Func<double, double> tvdOfMd)
 			{
-				_side = side;
+				Side = side;
 				_geom = geom;
 				_tvd = tvdOfMd;
 			}
@@ -170,7 +189,7 @@ namespace JoshWellControl.Services
 			/// <summary>Annulus hydrostatic to bit (includes SABP if annulus), clamped to current bitMD.</summary>
 			public double PressureAtBit_kPa(double sabp_kPa, double bitMD)
 			{
-				double P = (_side == Side.Annulus ? sabp_kPa : 0.0);
+				double P = (Side == Side.Annulus ? sabp_kPa : 0.0);
 
 				foreach (var L in _L)
 				{
@@ -190,7 +209,7 @@ namespace JoshWellControl.Services
 			/// <summary>Total pressure to a target TVD (annulus only; uses SABP + layered hydrostatic).</summary>
 			public double PressureAtTvd_kPa(double sabp_kPa, double bitMD, double targetTvd)
 			{
-				if (_side != Side.Annulus) throw new InvalidOperationException("Only for annulus.");
+				if (Side != Side.Annulus) throw new InvalidOperationException("Only for annulus.");
 				double hTarget = Math.Min(Math.Max(0.0, targetTvd), Math.Max(0.0, _tvd(bitMD)));
 				if (hTarget <= 1e-12) return sabp_kPa;
 
@@ -217,7 +236,7 @@ namespace JoshWellControl.Services
 
 			public double ESDkgpm3AtTvd(double targetTvd, double sabp_kPa, double bitMD)
 			{
-				if (_side != Side.Annulus) throw new InvalidOperationException("ESD only defined on annulus.");
+				if (Side != Side.Annulus) throw new InvalidOperationException("ESD only defined on annulus.");
 				double h = Math.Min(Math.Max(0.0, targetTvd), Math.Max(0.0, _tvd(bitMD)));
 				if (h <= 1e-12) return 0.0;
 				double P = PressureAtTvd_kPa(sabp_kPa, bitMD, targetTvd);
@@ -575,7 +594,7 @@ namespace JoshWellControl.Services
 
 			return list;
 		}
-		
+
 		static string f0(double x) => x.ToString("F0");
 		static string f1(double x) => x.ToString("F1");
 		static string f2(double x) => x.ToString("F2");
@@ -613,7 +632,7 @@ namespace JoshWellControl.Services
 			var results = new List<TripStep>(capacity: (int)Math.Ceiling((bitMD - input.EndMD_m) / step) + 8);
 
 			var pocketLayers = new List<Layer>();
-			
+
 			#region newLoop
 
 			while (bitMD > input.EndMD_m + 1e-9)
@@ -677,14 +696,13 @@ namespace JoshWellControl.Services
 						annulusStack.AddBackfillFromSurface(input.BackfillDensity_kgpm3, useKill, bitMD);
 						backfillRemaining -= useKill;
 						need -= useKill;
-						usedKillThisStep_m3 = useKill;        // <-- track for BuildKVs
-
+						usedKillThisStep_m3 = useKill; // <-- track for BuildKVs
 					}
 
 					if (need > 1e-12 && input.SwitchToBaseAfterFixed)
 					{
 						annulusStack.AddBackfillFromSurface(input.BaseMudDensity_kgpm3, need, bitMD);
-						usedBaseThisStep_m3 = need;           // <-- track for BuildKVs
+						usedBaseThisStep_m3 = need; // <-- track for BuildKVs
 						need = 0.0;
 					}
 
@@ -695,13 +713,13 @@ namespace JoshWellControl.Services
 				double P_ann_toBit_kPa = annulusStack.PressureAtBit_kPa(0.0, bitMD);
 				double tdTvd = tvdOfMd(input.StartBitMD_m);
 				double P_pocket_toTD_kPa = PocketOps.PressureToTvd_kPa(pocketLayers, bitMD, tdTvd, tvdOfMd);
-				
+
 				// (re)add the TVD coverage diagnostics you used before:
 				double bTVD = tvdOfMd(bitMD);
-				double remainTvd = Math.Max(0, tdTvd - bTVD);  // <-- for BuildKVs
+				double remainTvd = Math.Max(0, tdTvd - bTVD); // <-- for BuildKVs
 
-				double pocketTvdCovered = 0.0;                 // <-- for BuildKVs
-				
+				double pocketTvdCovered = 0.0; // <-- for BuildKVs
+
 				foreach (var L in pocketLayers)
 				{
 					if (L.BottomMD <= bitMD + 1e-9) continue;
@@ -722,7 +740,7 @@ namespace JoshWellControl.Services
 					input.ShoeTvd_m, tvdOfMd, "SHOE:");
 				double esdTD = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, tdTvd,
 					tvdOfMd, "TD:");
-				
+
 				var state = new StepState(
 					OldBitMD: oldBitMD,
 					BitMD: bitMD,
@@ -747,7 +765,16 @@ namespace JoshWellControl.Services
 					BackfillRemaining_m3: Math.Max(0.0, backfillRemaining)
 				);
 
-				var kvs    = BuildKVs(state);
+				var kvs = BuildKVs(state);
+				// NEW: build all three snapshots while stacks are in-scope for this step
+				var pocketRows = SnapshotPocketBelowBit(pocketLayers, bitMD, tvdOfMd);
+				var annulusRows = SnapshotStackAboveBit(annulusStack, bitMD, tvdOfMd, _geom);
+				var stringRows = SnapshotStackAboveBit(stringStack, bitMD, tvdOfMd, _geom);
+				// NEW: compute totals once
+				var totalsPocket = Sum(pocketRows);
+				var totalsAnnulus = Sum(annulusRows);
+				var totalsString = Sum(stringRows);
+
 				var layers = SnapshotLayers(annulusStack, stringStack, pocketLayers, tvdOfMd, _geom, bitMD);
 
 				var tripStep = new TripStep
@@ -760,8 +787,14 @@ namespace JoshWellControl.Services
 					BackfillRemaining_m3 = Math.Max(0.0, backfillRemaining),
 					ESDatTD_kgpm3 = esdTD,
 					ESDatBottom_kgpm3 = esdShoe,
+					// diagnostics / UI
 					Details = kvs,
-					Layers = layers,
+					LayersPocket = pocketRows,
+					LayersAnnulus = annulusRows,
+					LayersString = stringRows,
+					TotalsPocket = totalsPocket,
+					TotalsAnnulus = totalsAnnulus,
+					TotalsString = totalsString,
 				};
 				results.Add(tripStep);
 			}
@@ -781,7 +814,10 @@ namespace JoshWellControl.Services
 
 				new() { Key = "Carve vS/mS", Value = $"{f3(s.VS)} m³ / {f1(s.MS)} kg" },
 				new() { Key = "Carve vA/mA", Value = $"{f3(s.VA)} m³ / {f1(s.MA)} kg" },
-				new() { Key = "Pocket len/v/m", Value = $"{f1(s.LenPocket)} m / {f3(s.VA + s.VS)} m³ / {f1(s.MA + s.MS)} kg" },
+				new()
+				{
+					Key = "Pocket len/v/m", Value = $"{f1(s.LenPocket)} m / {f3(s.VA + s.VS)} m³ / {f1(s.MA + s.MS)} kg"
+				},
 				new() { Key = "ρmix", Value = $"{f1(s.RhoMix)} kg/m³" },
 
 				new() { Key = "Pocket TVD covered", Value = $"{f1(s.PocketTvdCovered)} m" },
@@ -800,6 +836,120 @@ namespace JoshWellControl.Services
 			#endregion
 
 			return results;
+		}
+
+		public readonly struct LayerTotals
+		{
+			public LayerTotals(int count, double tvd_m, double deltaP_kPa)
+			{
+				Count = count;
+				TVD_m = tvd_m;
+				DeltaP_kPa = deltaP_kPa;
+			}
+
+			public int Count { get; }
+			public double TVD_m { get; } // sum of TVD spans (clamped to below-bit segments)
+			public double DeltaP_kPa { get; } // sum of rho*g*ΔTVD/1000 per layer segment
+		}
+
+		// Pocket snapshot: pocketLayers is List<Layer> (your existing Layer type).
+		private static List<LayerRow> SnapshotPocketBelowBit(
+			List<Layer> pocketLayers,
+			double bitMD,
+			Func<double, double> tvdOfMd)
+		{
+			var rows = new List<LayerRow>(capacity: pocketLayers.Count);
+			foreach (var L in pocketLayers)
+			{
+				if (L.BottomMD <= bitMD + 1e-9) continue; // ignore above-bit
+				double a = Math.Max(L.TopMD, bitMD);
+				double b = L.BottomMD;
+				if (b - a <= 1e-9) continue;
+
+				double tvdTop = tvdOfMd(a);
+				double tvdBot = tvdOfMd(b);
+				double dTvd = Math.Max(0.0, tvdBot - tvdTop);
+				double dPkPa = L.Rho * G * dTvd / 1000.0;
+
+				rows.Add(new LayerRow
+				{
+					Side = "Pocket",
+					TopMD = a,
+					BottomMD = b,
+					TopTVD = tvdTop,
+					BottomTVD = tvdBot,
+					Rho_kgpm3 = L.Rho,
+					DeltaHydroStaticPressure_kPa = dPkPa,
+				});
+			}
+
+			return rows;
+		}
+
+// Stack snapshot: works for either annulusStack or stringStack.
+		private static List<LayerRow> SnapshotStackAboveBit(
+			Stack stack,
+			double bitMD,
+			Func<double, double> tvdOfMd,
+			IGeometryService geom)
+		{
+			var layers = stack.DebugLayers;          // current state
+			var rows = new List<LayerRow>(layers.Count);
+
+			// If you can't access an enum, pass sideLabel in as a parameter
+			string sideLabel = stack.Side == Side.Annulus ? "Annulus" : "String";
+
+			// We want only the portion of each layer that overlaps [0, bitMD]
+			const double eps = 1e-9;
+
+			foreach (var L in layers)
+			{
+				double segTop = Math.Max(0.0, L.TopMD);
+				double segBot = Math.Min(bitMD, L.BottomMD);
+
+				if (segBot - segTop <= eps) continue; // no overlap above the bit
+
+				double tvdTop = tvdOfMd(segTop);
+				double tvdBot = tvdOfMd(segBot);
+				double dTvd   = Math.Max(0.0, tvdBot - tvdTop);
+
+				// ΔP = ρ*g*ΔTVD / 1000 (kPa) ; make sure G matches the rest of your code
+				double dPkPa  = L.Rho * NumericalTripModelService.G * dTvd / 1000.0;
+
+				// Segment volume for totals
+				double vol = sideLabel == "Annulus"
+					? geom.VolumeInAnnulus_m3(segTop, segBot)
+					: geom.VolumeInString_m3(segTop, segBot);
+
+				rows.Add(new LayerRow
+				{
+					Side = sideLabel,
+					TopMD = segTop,
+					BottomMD = segBot,
+					TopTVD = tvdTop,
+					BottomTVD = tvdBot,
+					Rho_kgpm3 = L.Rho,
+					DeltaHydroStaticPressure_kPa = dPkPa,  // fix spelling if your model used Deta*
+					Volume_m3 = vol
+				});
+			}
+
+			return rows;
+		}
+
+// Totals for a set of rows (used by your footer bindings)
+		private static LayerTotals Sum(IEnumerable<LayerRow> rows)
+		{
+			double tvd = 0, dP = 0;
+			int count = 0;
+			foreach (var r in rows)
+			{
+				tvd += Math.Max(0.0, r.BottomTVD - r.TopTVD);
+				dP += r.DeltaHydroStaticPressure_kPa;
+				count++;
+			}
+
+			return new LayerTotals(count, tvd, dP);
 		}
 
 		// -------- One-time equalization to create pit gain and re-stripe the string --------

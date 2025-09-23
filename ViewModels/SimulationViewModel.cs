@@ -90,7 +90,7 @@ public sealed partial class SimulationViewModel : ObservableObject
 			}
 		}
 
-// Now assign to the property the CollectionView binds to
+		// Now assign to the property the CollectionView binds to
 		DebugSteps = new ObservableCollection<TripStepRowVM>(vmList);
 		OnPropertyChanged(nameof(DebugSteps));
 	}
