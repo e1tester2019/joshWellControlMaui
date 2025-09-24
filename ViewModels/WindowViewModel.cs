@@ -2,45 +2,37 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using JoshWellControl.Models;
+using JoshWellControl.Services;
 
 namespace JoshWellControl.ViewModels;
 
-public sealed partial class WindowViewModel : ObservableObject
+public sealed partial class WindowViewModel : StateBackedViewModel
 	{
 		[ObservableProperty] private GradientPoint pore = new();
 		[ObservableProperty] private GradientPoint frac = new();
-		
-		// [ObservableProperty] private GradientPoint? selectedPore;
-		// [ObservableProperty] private GradientPoint? selectedFrac;
 
-		// [RelayCommand]
-		// private void ImportPoreCsv()
-		// {
-		// }
-		//
-		// [RelayCommand]
-		// private void ImportFracCsv()
-		// {
-		// }
-
-		public WindowViewModel(ProjectState? state = null)
+		public WindowViewModel(ProjectState state, DefaultsService storage) : base(state, storage)
 		{
-			if (state != null)
-			{
-				// bind directly to shared state so simulation/instructions see updates
-				Pore = state.Window.Pore;
-				Frac = state.Window.Frac;
-			}
+			LoadFromState();
+		}
+		
+		public override void LoadFromState()
+		{
+			Pore = State.Window.Pore;
+			Frac = State.Window.Frac;
+		}
 
-			// // Seed one point if empty (optional)
-			// if (Pore.Count == 0) Pore.Add(new GradientPoint { TVD_m = 0, Gradient_kgpm3perm = 1020 });
-			// if (Frac.Count == 0) Frac.Add(new GradientPoint { TVD_m = 0, Gradient_kgpm3perm = 1600 });
+		public override void FlushToState()
+		{
+			State.Window.Pore = Pore;
+			State.Window.Frac = Frac;
+			Save();
 		}
 
 		[RelayCommand]
 		public void Apply()
 		{
-			
+			FlushToState();
 		}
 
 		[RelayCommand]

@@ -12,7 +12,7 @@ using Microsoft.Maui.ApplicationModel;
 
 namespace JoshWellControl.ViewModels;
 
-public sealed partial class SurveysViewModel : ObservableObject
+public sealed partial class SurveysViewModel : StateBackedViewModel
 {
     [ObservableProperty] private ObservableCollection<SurveyStation> surveys = new();
     [ObservableProperty] private SurveyStation? selected;
@@ -20,21 +20,29 @@ public sealed partial class SurveysViewModel : ObservableObject
     [ObservableProperty] private bool isBusy;
 
     private readonly ITrajectoryService _traj;
-    private readonly ProjectState _state;
 
     private CancellationTokenSource? _debounceCts;
 
-    public SurveysViewModel(ITrajectoryService traj, ProjectState state)
+    public SurveysViewModel(ITrajectoryService traj, ProjectState state, DefaultsService storage) : base(state, storage)
     {
         _traj = traj;
-        _state = state;
-
-        // bind to shared state so all pages see changes
-        Surveys = _state.Surveys;
+        LoadFromState();
+        
         HookCollection(Surveys);
 
         if (Surveys.Count > 0)
             _ = RecomputeCoreAsync(force: true);
+    }
+    
+    public override void LoadFromState()
+    {
+        Surveys = State.Surveys;
+    }
+
+    public override void FlushToState()
+    {
+        State.Surveys = Surveys;
+        Save();
     }
 
     // ========= Collection change wiring =========
@@ -87,6 +95,12 @@ public sealed partial class SurveysViewModel : ObservableObject
         }, token);
     }
 
+    [RelayCommand]
+    private void Apply()
+    {
+        FlushToState();
+    }
+
     // ========= Commands: Compute =========
     [RelayCommand]
     private async Task RecomputeTvd() => await RecomputeCoreAsync(force: true);
@@ -124,6 +138,7 @@ public sealed partial class SurveysViewModel : ObservableObject
 
                 OnPropertyChanged(nameof(Surveys));
             });
+            FlushToState();
         }
         catch (Exception ex)
         {

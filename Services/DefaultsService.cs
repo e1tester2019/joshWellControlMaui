@@ -99,7 +99,12 @@ public sealed class DefaultsService
         state.Backfill.BackfillDensity_kgpm3    = state.Slug.KillAnnularPressure_kPa / casedHoleHeight / 0.00981 + state.Settings.BaseMudDensity_kgpm3;
         state.Backfill.SwitchToBaseAfterFixed = true;
         
-        state.Settings.InitialSABP_kPa = (state.Settings.PorePressurePlusOverKill_kgpm3 - state.Settings.BaseMudDensity_kgpm3) * state.Slug.PlaceAtTVD_m * 0.00981;
+        state.Settings.InitialSABP_kPa = (state.Settings.PorePressurePlusOverKill_kgpm3 - state.Settings.BaseMudDensity_kgpm3) * deepestSurveyTVD * 0.00981;
 
+    }
+
+    public void Save(ProjectState state)
+    {
+        Console.WriteLine("Hey I'm trying to save");
     }
 }

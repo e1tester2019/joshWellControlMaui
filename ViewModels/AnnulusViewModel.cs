@@ -3,20 +3,36 @@ using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using JoshWellControl.Models;
+using JoshWellControl.Services;
 
 namespace JoshWellControl.ViewModels;
 
-public sealed partial class AnnulusViewModel : ObservableObject
+public sealed partial class AnnulusViewModel : StateBackedViewModel
 	{
 		[ObservableProperty] private ObservableCollection<AnnulusSection> sections = new();
 		[ObservableProperty] private AnnulusSection? selected;
-		
-		private readonly ProjectState _state;
 
-		public AnnulusViewModel(ProjectState state)
+		public AnnulusViewModel(ProjectState state, DefaultsService storage) : base(state, storage)
 		{
-			_state = state;
-			Sections = _state.Annulus;
+			LoadFromState();
+		}
+		
+		
+		public override void LoadFromState()
+		{
+			Sections = State.Annulus;
+		}
+
+		public override void FlushToState()
+		{
+			State.Annulus = Sections;
+			Save();
+		}
+		
+		[RelayCommand]
+		private void Apply()
+		{
+			FlushToState();
 		}
 
 		[RelayCommand]

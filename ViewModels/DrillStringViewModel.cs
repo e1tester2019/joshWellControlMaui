@@ -4,24 +4,41 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using JoshWellControl.Models;
+using JoshWellControl.Services;
 
 namespace JoshWellControl.ViewModels;
 
-	public sealed partial class DrillStringViewModel : ObservableObject
+	public sealed partial class DrillStringViewModel : StateBackedViewModel
 	{
 		[ObservableProperty] private ObservableCollection<DrillStringSection> sections = new();
 		[ObservableProperty] private double totalLength_m;
 		[ObservableProperty] private DrillStringSection? selected;
-		
-		private readonly ProjectState _state;
 
-		public DrillStringViewModel(ProjectState state)
+		public DrillStringViewModel(ProjectState state, DefaultsService storage)
+			: base(state, storage)
 		{
-			_state = state;
-			Sections = _state.DrillString;
+			LoadFromState();
 		}
 		
+		public override void LoadFromState()
+		{
+			Sections = State.DrillString;
+			RecalcTotal();
+		}
 
+		public override void FlushToState()
+		{
+			State.DrillString = Sections;
+			RecalcTotal();
+			Save();
+		}
+		
+		[RelayCommand]
+		private void Apply()
+		{
+			FlushToState();
+		}
+		
 		[RelayCommand]
 		private void RemoveSection(DrillStringSection s)
 		{

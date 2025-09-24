@@ -8,6 +8,8 @@
     x:Name="RootPage">
     
     <ContentPage.ToolbarItems>
+        <ToolbarItem Text="Apply" Priority="0" Order="Primary"
+                     Command="{Binding ApplyCommand}" />
         <ToolbarItem Text="Add" Priority="0" Order="Primary"
                      Command="{Binding AddRowCommand}" />
         <ToolbarItem Text="Recompute TVD" Priority="1" Order="Primary"

@@ -9,6 +9,7 @@
     Title="Drill String">
 
     <ContentPage.ToolbarItems>
+        <ToolbarItem Text="Apply" Command="{Binding ApplyCommand}" Priority="0"/>
         <ToolbarItem Text="Add" Command="{Binding AddSectionCommand}" Priority="0" />
         <ToolbarItem Text="Sort by FromMD" Command="{Binding SortByFromMdCommand}" Priority="1" Order="Secondary"/>
     </ContentPage.ToolbarItems>

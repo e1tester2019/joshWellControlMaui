@@ -12,7 +12,7 @@ using JoshWellControl.Models;
 using JoshWellControl.Services;
 using System.Collections.ObjectModel;
 
-public sealed partial class SimulationViewModel : ObservableObject
+public sealed partial class SimulationViewModel : StateBackedViewModel
 {
 	[ObservableProperty] private ObservableCollection<TripStep> steps = new();
 	[ObservableProperty] private ObservableCollection<TripStepRowVM> debugSteps = new();
@@ -20,14 +20,23 @@ public sealed partial class SimulationViewModel : ObservableObject
 	[ObservableProperty] private string validationMessage = "";
 
 	private readonly INumericalTripModelService _engine;
-	private readonly ProjectState _state;
 	private readonly TrajectoryService _trajectory;
 
-	public SimulationViewModel(INumericalTripModelService engine, ProjectState state, TrajectoryService trajectory)
+	public SimulationViewModel(INumericalTripModelService engine, ProjectState state, TrajectoryService trajectory, DefaultsService storage) : base(state, storage)
 	{
 		_engine = engine;
-		_state = state;
 		_trajectory = trajectory;
+		LoadFromState();
+	}
+	
+	public override void LoadFromState()
+	{
+		
+	}
+
+	public override void FlushToState()
+	{
+
 	}
 
 	[RelayCommand]
@@ -48,27 +57,27 @@ public sealed partial class SimulationViewModel : ObservableObject
 		// if (!ok) { ValidationMessage = msg; return; }
 		//
 		
-		var surveys = _state.Surveys;
+		var surveys = State.Surveys;
 		_trajectory.SetSurveys(surveys);
 		
 		var results = _engine.Run(new NumericalTripModelService.TripInput
 		{
 			TvdOfMd = md => _trajectory.TvdFromMd(md),  // a delegate
-			ShoeTvd_m = _trajectory.TvdFromMd(_state.DrillString.Max(x => x.ToMD_m)), 
-			StartBitMD_m = _state.Settings.StartMD_m,
-			EndMD_m = _state.Settings.EndMD_m,
-			Step_m = _state.Settings.Step_m,
-			BaseMudDensity_kgpm3 = _state.Settings.BaseMudDensity_kgpm3,
-			SlugDensity_kgpm3 = _state.Slug.Density_kgpm3,
-			SlugPlaceAtMD_m = _state.Slug.PlaceAtMD_m,
-			SlugTotalVolume_m3 = _state.Slug.TotalVolume_m3,
-			BackfillDensity_kgpm3 = _state.Backfill.BackfillDensity_kgpm3,
-			FixedBackfillVolume_m3 = _state.Backfill.FixedVolume_m3,
-			SwitchToBaseAfterFixed = _state.Backfill.SwitchToBaseAfterFixed,
-			TargetESDAtBit_kgpm3 = _state.Settings.PorePressurePlusOverKill_kgpm3,
-			InitialSABP_kPa = _state.Settings.InitialSABP_kPa,
-			PipeDisplacement_m3 = (from, to) => PipeDispFromSections(_state.DrillString, from, to),
-			CrackFloatPressure_kPa = _state.Settings.CrackFloatsPressure_kPa
+			ShoeTvd_m = _trajectory.TvdFromMd(State.DrillString.Max(x => x.ToMD_m)), 
+			StartBitMD_m = State.Settings.StartMD_m,
+			EndMD_m = State.Settings.EndMD_m,
+			Step_m = State.Settings.Step_m,
+			BaseMudDensity_kgpm3 = State.Settings.BaseMudDensity_kgpm3,
+			SlugDensity_kgpm3 = State.Slug.Density_kgpm3,
+			SlugPlaceAtMD_m = State.Slug.PlaceAtMD_m,
+			SlugTotalVolume_m3 = State.Slug.TotalVolume_m3,
+			BackfillDensity_kgpm3 = State.Backfill.BackfillDensity_kgpm3,
+			FixedBackfillVolume_m3 = State.Backfill.FixedVolume_m3,
+			SwitchToBaseAfterFixed = State.Backfill.SwitchToBaseAfterFixed,
+			TargetESDAtBit_kgpm3 = State.Settings.PorePressurePlusOverKill_kgpm3,
+			InitialSABP_kPa = State.Settings.InitialSABP_kPa,
+			PipeDisplacement_m3 = (from, to) => PipeDispFromSections(State.DrillString, from, to),
+			CrackFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa
 
 		});
 		
@@ -127,13 +136,13 @@ public sealed partial class SimulationViewModel : ObservableObject
 
 	private TripInputs BuildInputs() => new TripInputs
 	{
-		Surveys = _state.Surveys,
-		DrillString = _state.DrillString,
-		Annulus = _state.Annulus,
-		Slug = _state.Slug,
-		Backfill = _state.Backfill,
-		Settings = _state.Settings,
-		Window = _state.Window,
-		HoleBottomMD_m = _state.DrillString.Max(x => x.ToMD_m),
+		Surveys = State.Surveys,
+		DrillString = State.DrillString,
+		Annulus = State.Annulus,
+		Slug = State.Slug,
+		Backfill = State.Backfill,
+		Settings = State.Settings,
+		Window = State.Window,
+		HoleBottomMD_m = State.DrillString.Max(x => x.ToMD_m),
 	};
 }

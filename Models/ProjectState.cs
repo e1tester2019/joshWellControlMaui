@@ -6,16 +6,16 @@ public sealed class ProjectState
 {
 	// UI edits bind directly to these
 	public ObservableCollection<SurveyStation> Surveys { get; set; } = new();
-	public ObservableCollection<DrillStringSection> DrillString { get; } = new();
-	public ObservableCollection<AnnulusSection> Annulus { get; } = new();
+	public ObservableCollection<DrillStringSection> DrillString { get; set; } = new();
+	public ObservableCollection<AnnulusSection> Annulus { get; set; } = new();
 
-	public PressureWindow Window { get; } = new();  // pore/frac curves
+	public PressureWindow Window { get; set; } = new();  // pore/frac curves
 
 	// Trip plan inputs (bind in UI)
-	public SlugPlan Slug { get; } = new();
-	public BackfillPlan Backfill { get; } = new();
-	public TripSettings Settings { get; } = new();
+	public SlugPlan Slug { get; set; } = new();
+	public BackfillPlan Backfill { get; set; } = new();
+	public TripSettings Settings { get; set; } = new();
 
 	// Swab settings (we decided to use SwabInput directly)
-	public SwabInput Swab { get; } = new();
+	public SwabInput Swab { get; set; } = new();
 }

@@ -41,6 +41,8 @@ public static class MauiProgram
         builder.Services.AddSingleton<ISwabEstimatorService, SwabEstimatorService>();
         builder.Services.AddSingleton<INumericalTripModelService, NumericalTripModelService>();
         builder.Services.AddSingleton<IInstructionBuilderService, InstructionBuilderService>();
+        
+        builder.Services.AddSingleton<ProjectViewModel>();
 
         // Geometry depends on current state → rebuild on each resolve
         builder.Services.AddTransient<IGeometryService>(sp =>
@@ -55,19 +57,27 @@ public static class MauiProgram
         builder.Services.AddTransient<SurveysViewModel>(sp =>
             new SurveysViewModel(
                 sp.GetRequiredService<ITrajectoryService>(),
-                sp.GetRequiredService<ProjectState>()));
+                sp.GetRequiredService<ProjectState>(),
+                sp.GetRequiredService<DefaultsService>()));
 
         builder.Services.AddTransient<DrillStringViewModel>(sp =>
-            new DrillStringViewModel(sp.GetRequiredService<ProjectState>()));
+            new DrillStringViewModel(
+                sp.GetRequiredService<ProjectState>(),
+                sp.GetRequiredService<DefaultsService>()));
 
         builder.Services.AddTransient<AnnulusViewModel>(sp =>
-            new AnnulusViewModel(sp.GetRequiredService<ProjectState>()));
+            new AnnulusViewModel(
+                sp.GetRequiredService<ProjectState>(),
+                sp.GetRequiredService<DefaultsService>()));
 
         builder.Services.AddTransient<WindowViewModel>(sp =>
-            new WindowViewModel(sp.GetRequiredService<ProjectState>()));
+            new WindowViewModel(sp.GetRequiredService<ProjectState>(),
+                sp.GetRequiredService<DefaultsService>()));
 
         builder.Services.AddTransient<TripPlanViewModel>(sp =>
-            new TripPlanViewModel(sp.GetRequiredService<ProjectState>()));
+            new TripPlanViewModel(
+                sp.GetRequiredService<ProjectState>(),
+                sp.GetRequiredService<DefaultsService>()));
 
         builder.Services.AddTransient<SwabViewModel>(sp =>
             new SwabViewModel(
@@ -80,7 +90,8 @@ public static class MauiProgram
             new SimulationViewModel(
                 sp.GetRequiredService<INumericalTripModelService>(),
                 sp.GetRequiredService<ProjectState>(),
-                sp.GetRequiredService<TrajectoryService>()));
+                sp.GetRequiredService<TrajectoryService>(),
+                sp.GetRequiredService<DefaultsService>()));
 
         builder.Services.AddTransient<InstructionsViewModel>(sp =>
             new InstructionsViewModel(
