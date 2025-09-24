@@ -374,10 +374,16 @@ namespace JoshWellControl.Services
 				double miss = Math.Max(0.0, targetTvd - cov);
 				double Ptot = Pann + Ppok;
 
+				// if (dbgPrefix == "BIT:")
+				// {
+				// 	System.Diagnostics.Debug.WriteLine(
+				// 		$"{dbgPrefix} bitMD={bitMD:F1}  targetTVD={targetTvd:F1}  H1(ann)={H1:F1}  H2(pocket)={H2:F1}  miss={miss:F6}  " +
+				// 		$"Pann={Pann:F0} kPa  Ppok={Ppok:F0} kPa  Ptot={Ptot:F0} kPa ECD={(Ptot / H1 / 0.00981):F1}");
+				// }
 				// Optional: loud debug so you can see coverage every step
-				System.Diagnostics.Debug.WriteLine(
-					$"{dbgPrefix} targetTVD={targetTvd:F1}  H1(ann)={H1:F1}  H2(pocket)={H2:F1}  miss={miss:F6}  " +
-					$"Pann={Pann:F0} kPa  Ppok={Ppok:F0} kPa  Ptot={Ptot:F0} kPa");
+				// System.Diagnostics.Debug.WriteLine(
+				// 	$"{dbgPrefix} targetTVD={targetTvd:F1}  H1(ann)={H1:F1}  H2(pocket)={H2:F1}  miss={miss:F6}  " +
+				// 	$"Pann={Pann:F0} kPa  Ppok={Ppok:F0} kPa  Ptot={Ptot:F0} kPa");
 
 				// Assert coverage; if we’re short (due to pocket gap), you’ll see it immediately.
 				if (miss > 1e-6)
@@ -735,12 +741,9 @@ namespace JoshWellControl.Services
 
 				// 6) ESDs + record (bitMD is already nextMD)
 				double bitTvd = tvdOfMd(bitMD);
-				double esdBit = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, bitTvd,
-					tvdOfMd, "BIT:");
-				double esdShoe = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD,
-					input.ShoeTvd_m, tvdOfMd, "SHOE:");
-				double esdTD = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, tdTvd,
-					tvdOfMd, "TD:");
+				double esdBit  = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, bitTvd, tvdOfMd, "BIT:");
+				double esdShoe = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, input.ShoeTvd_m, tvdOfMd, "SHOE:");
+				double esdTD   = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, tdTvd, tvdOfMd, "TD:");
 
 				var state = new StepState(
 					OldBitMD: oldBitMD,
