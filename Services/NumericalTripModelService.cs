@@ -677,6 +677,7 @@ namespace JoshWellControl.Services
 					(lenA, mA, vA) = StackOps.TakeBottomMassByLen(annulusStack, true, dL, _geom);
 					
 					double vSteel = _geom.VolumeOfStringOD_m3(oldBitMD - dL, oldBitMD);
+
 					double rhoA   = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3;
 					mA += rhoA * vSteel;
 					vA += vSteel;
@@ -687,7 +688,6 @@ namespace JoshWellControl.Services
 				}
 
 				double rhoMix = (vPocket > 1e-12) ? (mPocket / vPocket) : input.BaseMudDensity_kgpm3;
-
 				// 3) Re-anchor first...
 				bitMD = nextMD;
 				annulusStack.AdjustBit(bitMD);
@@ -698,8 +698,12 @@ namespace JoshWellControl.Services
 				PocketOps.AddBelowBit(pocketLayers, bitMD, rhoMix, lenPocket);
 
 				// 4) Surface backfill need for this step (geometry per your rules)
-				double perMeter = floatClosed ? _geom.StringArea_m2(bitMD) : _geom.SteelArea_m2(bitMD);
-				double need = perMeter * dL;
+				double perMeter;
+				if (floatClosed)
+					perMeter = _geom.VolumeOfStringOD_m3(0, dL);
+				else
+					perMeter = _geom.SteelArea_m2(bitMD) * dL;
+				double need = perMeter;
 
 				double needBeforeFill_m3 = need;
 				double usedKillThisStep_m3 = 0.0;
@@ -734,6 +738,8 @@ namespace JoshWellControl.Services
 				// (re)add the TVD coverage diagnostics you used before:
 				double bTVD = tvdOfMd(bitMD);
 				double remainTvd = Math.Max(0, tdTvd - bTVD); // <-- for BuildKVs
+				
+				Console.WriteLine($" {backfillRemaining}");
 
 				double pocketTvdCovered = 0.0; // <-- for BuildKVs
 
@@ -754,7 +760,9 @@ namespace JoshWellControl.Services
 				double esdBit  = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, bitTvd, tvdOfMd, "BIT:");
 				double esdShoe = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, input.ShoeTvd_m, tvdOfMd, "SHOE:");
 				double esdTD   = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, tdTvd, tvdOfMd, "TD:");
-
+				
+				esdBit = esdBit > 0 ? esdBit : 0;
+				
 				var state = new StepState(
 					OldBitMD: oldBitMD,
 					BitMD: bitMD,
