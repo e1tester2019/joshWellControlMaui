@@ -59,6 +59,8 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 		
 		var surveys = State.Surveys;
 		_trajectory.SetSurveys(surveys);
+		var geom = new GeometryService(State.DrillString, State.Annulus); // fresh snapshot
+
 		
 		var results = _engine.Run(new NumericalTripModelService.TripInput
 		{
@@ -79,7 +81,7 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 			PipeDisplacement_m3 = (from, to) => PipeDispFromSections(State.DrillString, from, to),
 			CrackFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa
 
-		});
+		}, geom);
 		
 		Steps = new ObservableCollection<TripStep>(results);
 		

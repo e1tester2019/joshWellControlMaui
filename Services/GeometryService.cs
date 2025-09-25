@@ -70,7 +70,7 @@ public sealed class GeometryService : IGeometryService
     public double PipeID_m(double md) => GetDS(md)?.Tubular.InnerDiameter_mm ?? 0.0;
     public double HoleOD_m(double md) => GetAN(md)?.HoleOrCasingOD_mm ?? 0.0;
 
-    public double StringArea_m2(double md)
+    public double  StringArea_m2(double md)
     {
         double id = PipeID_m(md);
         return AreaCircle(id);
@@ -106,8 +106,10 @@ public sealed class GeometryService : IGeometryService
         => Integrate(mdFrom, mdTo, AnnulusArea_m2);
 
     public double LengthForStringVolume_m(double mdStart, double volume_m3)
-        => LengthForVolume(mdStart, volume_m3, StringArea_m2);
-
+    {
+      return LengthForVolume(mdStart, volume_m3, StringArea_m2);
+    }
+    
     public double LengthForAnnulusVolume_m(double mdStart, double volume_m3)
         => LengthForVolume(mdStart, volume_m3, AnnulusArea_m2);
 

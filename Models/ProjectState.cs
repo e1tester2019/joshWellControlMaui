@@ -1,9 +1,12 @@
+using System;
 using System.Collections.ObjectModel;
 
 namespace JoshWellControl.Models;
 
 public sealed class ProjectState
 {
+	public Guid Id { get; } = Guid.NewGuid();
+
 	// UI edits bind directly to these
 	public ObservableCollection<SurveyStation> Surveys { get; set; } = new();
 	public ObservableCollection<DrillStringSection> DrillString { get; set; } = new();

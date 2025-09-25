@@ -59,48 +59,6 @@ public sealed class DefaultsService
         state.Settings.CrackFloatsPressure_kPa = 2100;
         state.Settings.BaseMudDensity_kgpm3 = 1400;
         state.Settings.DesiredOverKillDensity_kgpm3 = 20;
-        state.Settings.PorePressurePlusOverKill_kgpm3 = (state.Window.Pore?.Gradient_kgpm3perm ?? 0) + state.Settings.DesiredOverKillDensity_kgpm3;
-        
-        // TRIP PLAN defaults (slug & backfill)
-        // SLUG
-        state.Slug.PlaceAtMD_m    = 3223;
-        state.Slug.PlaceAtTVD_m = state.Surveys.FirstOrDefault(x => Math.Abs(x.Md_m - state.Slug.PlaceAtMD_m) < 10)?.Tvd_m ?? state.Slug.PlaceAtTVD_m;
-        var deepestSurveyTVD = state.Surveys.Max(x => x.Tvd_m);
-        
-        state.Slug.TotalVolume_m3 = state.Slug.PlaceAtMD_m * state.DrillString.FirstOrDefault()?.Tubular.Capacity_m3perm ?? 0.0;
-
-        state.Slug.MudWeightDiff_kgpm3 =
-            state.Settings.PorePressurePlusOverKill_kgpm3 - state.Settings.BaseMudDensity_kgpm3;
-        
-        state.Slug.KillWellPressure_kPa = state.Slug.MudWeightDiff_kgpm3 * deepestSurveyTVD * 0.00981;
-        state.Slug.Density_kgpm3   = (state.Slug.KillWellPressure_kPa + state.Settings.CrackFloatsPressure_kPa) / state.Slug.PlaceAtTVD_m / 0.00981 +
-                                     state.Settings.PorePressurePlusOverKill_kgpm3;
-        state.Slug.PipeKillMudWeightDiff_kgpm3 =
-            state.Slug.Density_kgpm3 - state.Settings.BaseMudDensity_kgpm3;
-
-        var openHoleDiameter = state.Annulus.First(x => x.Name == "Open Hole").HoleOrCasingOD_mm;
-        var openHoleCapacity = Math.Pow(openHoleDiameter, 2) * 0.0007854 / 1000;
-        var openHoleHeight = state.Slug.TotalVolume_m3 / openHoleCapacity;
-        state.Slug.KillPipePressure_kPa = openHoleHeight * state.Slug.PipeKillMudWeightDiff_kgpm3 * 0.00981;
-        state.Slug.KillAnnularPressure_kPa = state.Slug.KillWellPressure_kPa - state.Slug.KillPipePressure_kPa;
-        
-        // BACKFILL
-        state.Backfill.FixedVolume_m3  = state.DrillString.Sum(x =>
-        {
-            var displacement = x.Tubular.Displacement_m3perm;
-            var length = x.Length_m;
-            return length * displacement;
-        });
-        
-        var casedHoleDiameter = state.Annulus.First(x => x.Name == "Casing").HoleOrCasingOD_mm;
-        var casedHoleCapacity = Math.Pow(casedHoleDiameter, 2) * 0.0007854 / 1000;
-        var casedHoleHeight = state.Backfill.FixedVolume_m3 / casedHoleCapacity;
-        
-        state.Backfill.BackfillDensity_kgpm3    = state.Slug.KillAnnularPressure_kPa / casedHoleHeight / 0.00981 + state.Settings.BaseMudDensity_kgpm3;
-        state.Backfill.SwitchToBaseAfterFixed = true;
-        
-        state.Settings.InitialSABP_kPa = (state.Settings.PorePressurePlusOverKill_kgpm3 - state.Settings.BaseMudDensity_kgpm3) * deepestSurveyTVD * 0.00981;
-
     }
 
     public void Save(ProjectState state)

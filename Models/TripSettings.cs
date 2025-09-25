@@ -4,14 +4,13 @@ namespace JoshWellControl.Models;
 
 public sealed partial class TripSettings : ObservableObject
 {
-	public double StartMD_m { get; set; }
-	public double EndMD_m { get; set; } // usually 0
-	public double Step_m { get; set; } = 2.0;
-	public double BaseMudDensity_kgpm3 { get; set; }
-	public double DesiredOverKillDensity_kgpm3 { get; set; }
-	public double InitialSABP_kPa { get; set; } // starting choke target
-	public double CrackFloatsPressure_kPa { get; set; }
-	public double PorePressurePlusOverKill_kgpm3 { get; set; }
-		
-	public bool HoldSABPConstant { get; set; } = true; // else follow model feedback later
+	[ObservableProperty] private double startMD_m;
+	[ObservableProperty] private double endMD_m;
+	[ObservableProperty] private double step_m;
+	[ObservableProperty] private double baseMudDensity_kgpm3;
+	[ObservableProperty] private double desiredOverKillDensity_kgpm3;
+	[ObservableProperty] private double initialSABP_kPa;
+	[ObservableProperty] private double crackFloatsPressure_kPa;
+	[ObservableProperty] private double porePressurePlusOverKill_kgpm3;
+	[ObservableProperty] private bool holdSABPConstant = true;
 }

@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using JoshWellControl.Models;
 using JoshWellControl.Services;
@@ -5,12 +6,13 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Messaging;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Linq;
 
 namespace JoshWellControl.ViewModels;
 
 
 
-public abstract class StateBackedViewModel : ObservableObject
+public abstract class StateBackedViewModel : ObservableObject, IDisposable
 {
     protected ProjectState State { get; set; }
     protected readonly DefaultsService? Storage; // or IStorage
@@ -37,7 +39,12 @@ public abstract class StateBackedViewModel : ObservableObject
     public abstract void FlushToState();
 
     // Optional persistence helper
-    protected void Save() => Storage.Save(State);
+    protected void Save()
+    {
+        if (Storage != null) Storage.Save(State);
+    } 
+    public virtual void Dispose() => Bus.UnregisterAll(this);
+
 
     // Helpers to safely hook/unhook observable collections
     protected static void Hook<T>(ObservableCollection<T> col,

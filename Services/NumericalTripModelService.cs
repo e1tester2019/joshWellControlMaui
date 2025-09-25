@@ -14,17 +14,14 @@ namespace JoshWellControl.Services
 
 	public interface INumericalTripModelService
 	{
-		List<TripStep> Run(NumericalTripModelService.TripInput input);
+		List<TripStep> Run(NumericalTripModelService.TripInput input, IGeometryService geom);
 	}
-
+	
 	public sealed class NumericalTripModelService : INumericalTripModelService
 	{
 		private const double G = 9.80665; // m/s²
 		private const double EPS = 1e-9;
 		private const double RhoAir_kgpm3 = 1.2;
-
-		private readonly IGeometryService _geom;
-		public NumericalTripModelService(IGeometryService geom) => _geom = geom;
 
 		// -------- Public input DTO --------
 
@@ -607,7 +604,7 @@ namespace JoshWellControl.Services
 		static string f3(double x) => x.ToString("F3");
 
 		// -------- Core Run --------
-		public List<TripStep> Run(TripInput input)
+		public List<TripStep> Run(TripInput input, IGeometryService _geom)
 		{
 			var tvdOfMd = input.TvdOfMd;
 
@@ -629,7 +626,7 @@ namespace JoshWellControl.Services
 					input.SlugDensity_kgpm3);
 
 			// One-time equalization to create pit gain & re-stripe the string (air/slug/base)
-			EqualizeAcrossBit_Once(stringStack, annulusStack, ref sabp_kPa, bitMD, input.SlugTotalVolume_m3);
+			EqualizeAcrossBit_Once(stringStack, annulusStack, ref sabp_kPa, bitMD, input.SlugTotalVolume_m3, _geom);
 
 			// Track slug for UI/debug (optional)
 			var slug0 = FindSlugSpan(stringStack.DebugLayers, input.SlugDensity_kgpm3);
@@ -663,6 +660,13 @@ namespace JoshWellControl.Services
 					// OPEN: both sides drain
 					(lenS, mS, vS) = StackOps.TakeBottomMassByLen(stringStack, false, dL, _geom);
 					(lenA, mA, vA) = StackOps.TakeBottomMassByLen(annulusStack, true, dL, _geom);
+					
+					// NEW: steel displacement goes to annulus-side flow
+					double vSteel = _geom.SteelArea_m2(oldBitMD) * dL; // use the span for this step
+					double rhoA   = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3; // fallback if vA tiny
+					mA += rhoA * vSteel;
+					vA += vSteel;
+					
 					mPocket = mA + mS;
 					vPocket = vA + vS;
 					lenPocket = Math.Min(lenA, lenS); // ≈ dL
@@ -671,6 +675,12 @@ namespace JoshWellControl.Services
 				{
 					// CLOSED: only annulus flows to pocket; do NOT carve string
 					(lenA, mA, vA) = StackOps.TakeBottomMassByLen(annulusStack, true, dL, _geom);
+					
+					double vSteel = _geom.VolumeOfStringOD_m3(oldBitMD - dL, oldBitMD);
+					double rhoA   = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3;
+					mA += rhoA * vSteel;
+					vA += vSteel;
+					
 					mPocket = mA;
 					vPocket = vA;
 					lenPocket = lenA; // ≈ dL
@@ -960,7 +970,7 @@ namespace JoshWellControl.Services
 		}
 
 		// -------- One-time equalization to create pit gain and re-stripe the string --------
-		private void EqualizeAcrossBit_Once(Stack str, Stack ann, ref double sabp_kPa, double bitMD, double slugVolume)
+		private void EqualizeAcrossBit_Once(Stack str, Stack ann, ref double sabp_kPa, double bitMD, double slugVolume, IGeometryService geom)
 		{
 			double Pstr = str.PressureAtBit_kPa(0.0, bitMD);
 			double Pann = ann.PressureAtBit_k_pa_safe(sabp_kPa: sabp_kPa, bitMD: bitMD); // helper below
@@ -970,7 +980,7 @@ namespace JoshWellControl.Services
 			double slugDensity = str.DebugLayers.Count == 0 ? 0.0 : str.DebugLayers.Max(x => x.Rho);
 			double baseDensity = str.DebugLayers.Count == 0 ? 0.0 : str.DebugLayers.Min(x => x.Rho);
 
-			RestructureStringForPitGain_StringOnly(str, bitMD, pitGain, slugDensity, baseDensity);
+			RestructureStringForPitGain_StringOnly(str, bitMD, pitGain, slugDensity, baseDensity, geom);
 		}
 
 		/// <summary>
@@ -978,14 +988,14 @@ namespace JoshWellControl.Services
 		/// Keeps total span [0..bitMD]. Annulus remains untouched.
 		/// </summary>
 		internal void RestructureStringForPitGain_StringOnly(
-			Stack stringStack, double bitMD, double pitGainVolume_m3, double slugRho_kgpm3, double baseRho_kgpm3)
+			Stack stringStack, double bitMD, double pitGainVolume_m3, double slugRho_kgpm3, double baseRho_kgpm3, IGeometryService geom)
 		{
 			if (pitGainVolume_m3 <= EPS) return;
 
 			var layers = stringStack.DebugLayers;
 			if (layers.Count == 0) return;
 
-			double airLenTop_m = _geom.LengthForStringVolume_m(Math.Max(0.0, layers[0].TopMD), pitGainVolume_m3);
+			double airLenTop_m = geom.LengthForStringVolume_m(Math.Max(0.0, layers[0].TopMD), pitGainVolume_m3);
 			if (airLenTop_m <= EPS) return;
 
 			var (slugTop, slugBot, found) = FindSlugSpan(layers, slugRho_kgpm3);

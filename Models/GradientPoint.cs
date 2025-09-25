@@ -1,9 +1,11 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+
 namespace JoshWellControl.Models;
 
-public sealed class GradientPoint
+public sealed partial class GradientPoint : ObservableObject
 {
-	public double TVD_m { get; set; }
+	[ObservableProperty] private double tVD_m;
 
-	public double Gradient_kgpm3perm {get; set;}
+	[ObservableProperty] private double gradient_kgpm3perm;
 
 }

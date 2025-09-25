@@ -44,56 +44,42 @@ public static class MauiProgram
         
         builder.Services.AddSingleton<ProjectViewModel>();
 
-        // Geometry depends on current state → rebuild on each resolve
-        builder.Services.AddTransient<IGeometryService>(sp =>
-        {
-            var state = sp.GetRequiredService<ProjectState>();
-            return new GeometryService(state.DrillString, state.Annulus);
-        });
-
         // -----------------------------
         // ViewModels (transient)
         // -----------------------------
-        builder.Services.AddTransient<SurveysViewModel>(sp =>
+        builder.Services.AddSingleton<SurveysViewModel>(sp =>
             new SurveysViewModel(
                 sp.GetRequiredService<ITrajectoryService>(),
                 sp.GetRequiredService<ProjectState>(),
                 sp.GetRequiredService<DefaultsService>()));
 
-        builder.Services.AddTransient<DrillStringViewModel>(sp =>
+        builder.Services.AddSingleton<DrillStringViewModel>(sp =>
             new DrillStringViewModel(
                 sp.GetRequiredService<ProjectState>(),
                 sp.GetRequiredService<DefaultsService>()));
 
-        builder.Services.AddTransient<AnnulusViewModel>(sp =>
+        builder.Services.AddSingleton<AnnulusViewModel>(sp =>
             new AnnulusViewModel(
                 sp.GetRequiredService<ProjectState>(),
                 sp.GetRequiredService<DefaultsService>()));
 
-        builder.Services.AddTransient<WindowViewModel>(sp =>
+        builder.Services.AddSingleton<WindowViewModel>(sp =>
             new WindowViewModel(sp.GetRequiredService<ProjectState>(),
                 sp.GetRequiredService<DefaultsService>()));
 
-        builder.Services.AddTransient<TripPlanViewModel>(sp =>
+        builder.Services.AddSingleton<TripPlanViewModel>(sp =>
             new TripPlanViewModel(
                 sp.GetRequiredService<ProjectState>(),
                 sp.GetRequiredService<DefaultsService>()));
 
-        builder.Services.AddTransient<SwabViewModel>(sp =>
-            new SwabViewModel(
-                sp.GetRequiredService<ISwabEstimatorService>(),
-                sp.GetRequiredService<IGeometryService>(),
-                sp.GetRequiredService<ITrajectoryService>(),
-                sp.GetRequiredService<ProjectState>()));
-
-        builder.Services.AddTransient<SimulationViewModel>(sp =>
+        builder.Services.AddSingleton<SimulationViewModel>(sp =>
             new SimulationViewModel(
                 sp.GetRequiredService<INumericalTripModelService>(),
                 sp.GetRequiredService<ProjectState>(),
                 sp.GetRequiredService<TrajectoryService>(),
                 sp.GetRequiredService<DefaultsService>()));
 
-        builder.Services.AddTransient<InstructionsViewModel>(sp =>
+        builder.Services.AddSingleton<InstructionsViewModel>(sp =>
             new InstructionsViewModel(
                 sp.GetRequiredService<IInstructionBuilderService>(),
                 sp.GetRequiredService<ProjectState>(),
@@ -102,20 +88,20 @@ public static class MauiProgram
         // -----------------------------
         // Pages (transient)
         // -----------------------------
-        builder.Services.AddTransient<SurveysPage>();
-        builder.Services.AddTransient<DrillStringPage>();
-        builder.Services.AddTransient<AnnulusPage>();
-        builder.Services.AddTransient<WindowPage>();
-        builder.Services.AddTransient<TripPlanPage>();
-        builder.Services.AddTransient<SimulationPage>();
-        builder.Services.AddTransient<InstructionsPage>();
-        builder.Services.AddTransient<SwabPage>();
+        builder.Services.AddSingleton<SurveysPage>();
+        builder.Services.AddSingleton<DrillStringPage>();
+        builder.Services.AddSingleton<AnnulusPage>();
+        builder.Services.AddSingleton<WindowPage>();
+        builder.Services.AddSingleton<TripPlanPage>();
+        builder.Services.AddSingleton<SimulationPage>();
+        builder.Services.AddSingleton<InstructionsPage>();
 
         
         var app = builder.Build();
         // Now seed defaults using the SAME container the app will use
         using (var scope = app.Services.CreateScope())
         {
+            _ = scope.ServiceProvider.GetRequiredService<ProjectViewModel>();
             var defaults = scope.ServiceProvider.GetRequiredService<DefaultsService>();
             var state    = scope.ServiceProvider.GetRequiredService<ProjectState>();
             defaults.Apply(state);

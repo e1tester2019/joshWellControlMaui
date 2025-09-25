@@ -1,8 +1,10 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+
 namespace JoshWellControl.Models;
 
-public sealed class BackfillPlan
+public sealed partial class BackfillPlan :ObservableObject
 {
-	public double FixedVolume_m3 { get; set; }
-	public double BackfillDensity_kgpm3 { get; set; } // for the fixed-volume phase
-	public bool SwitchToBaseAfterFixed { get; set; } = true;
+	[ObservableProperty] private double fixedVolume_m3;
+	[ObservableProperty] private double backfillDensity_kgpm3; // for the fixed-volume phase
+	[ObservableProperty] private bool switchToBaseAfterFixed = true;
 }

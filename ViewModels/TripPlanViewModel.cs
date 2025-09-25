@@ -58,6 +58,7 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 		KillAnnularPressure_kPa = State.Slug.KillAnnularPressure_kPa;
 		KillPipePressure_kPa = State.Slug.KillPipePressure_kPa;
 
+		BackfillFixedVol_m3 = State.Backfill.FixedVolume_m3;
 		BackfillDensity_kgpm3 = State.Backfill.BackfillDensity_kgpm3;
 		SwitchToBaseAfterFixed = State.Backfill.SwitchToBaseAfterFixed;
 
@@ -83,6 +84,11 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 		State.Slug.KillAnnularPressure_kPa = KillAnnularPressure_kPa;
 		State.Slug.KillPipePressure_kPa = KillPipePressure_kPa;
 
+		var dS = State.DrillString.FirstOrDefault()?.Tubular;
+		if (dS != null)
+		{
+			State.Backfill.FixedVolume_m3 = dS.Displacement_m3perm * dS.Length_m;
+		}
 		State.Backfill.BackfillDensity_kgpm3 = BackfillDensity_kgpm3;
 		State.Backfill.SwitchToBaseAfterFixed = SwitchToBaseAfterFixed;
 

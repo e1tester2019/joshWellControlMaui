@@ -42,7 +42,7 @@
                            Text="{Binding DesiredOverKillDensity_kgpm3, Mode=TwoWay}" />
                     <Label Grid.Row="2" Grid.Column="2" Text="Pore Pressure + OK (kg/m3)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="3" Keyboard="Numeric"
-                           Text="{Binding PorePressurePlusOverKillDensity_kgpm3, StringFormat='{}{0:F2}'}" />
+                           Text="{Binding PorePressurePlusOverKillDensity_kgpm3}" />
                 </Grid>
             </Frame>
 
@@ -60,17 +60,17 @@
 
                     <Label Grid.Row="2" Text="Density (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding SlugDensity_kgpm3, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+                           Text="{Binding SlugDensity_kgpm3, Mode=TwoWay}" />
                     <Label Grid.Row="2" Grid.Column="2" Text="Total Volume (m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="3" Keyboard="Numeric"
-                           Text="{Binding SlugVolume_m3, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+                           Text="{Binding SlugVolume_m3, Mode=TwoWay}" />
                     
                     <Label Grid.Row="3" Text="Kill Well Pressure (kPa)" VerticalOptions="Center"/>
                     <Entry Grid.Row="3" Grid.Column="1" Keyboard="Numeric"
                            Text="{Binding KillWellPressure_kPa, StringFormat='{}{0:F2}'}" />
                     <Label Grid.Row="3" Grid.Column="2" Text="Remaining Annular Pressure (kPa)" VerticalOptions="Center"/>
                     <Entry Grid.Row="3" Grid.Column="3" Keyboard="Numeric"
-                           Text="{Binding KillAnnularPressure_kPa, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+                           Text="{Binding KillAnnularPressure_kPa, Mode=TwoWay}" />
                     
                     <Label Grid.Row="4" Text="Kill Pipe Pressure (kPa)" VerticalOptions="Center"/>
                     <Entry Grid.Row="4" Grid.Column="1" Keyboard="Numeric"
@@ -89,11 +89,11 @@
 
                     <Label Grid.Row="1" Text="Displacement Volume (m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding BackfillFixedVol_m3, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+                           Text="{Binding BackfillFixedVol_m3, Mode=TwoWay}" />
 
                     <Label Grid.Row="2" Text="Backfill ρ (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding BackfillDensity_kgpm3, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+                           Text="{Binding BackfillDensity_kgpm3, Mode=TwoWay}" />
 
                     <HorizontalStackLayout Grid.Row="1" Grid.Column="2" Spacing="8">
                         <Label Text="Switch to base after fixed" VerticalOptions="Center"/>
@@ -109,11 +109,11 @@
 
                     <Label Grid.Row="1" Text="Start MD (m)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding StartMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+                           Text="{Binding StartMD_m, Mode=TwoWay}" />
 
                     <Label Grid.Row="1" Grid.Column="2" Text="End MD (m)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="3" Grid.ColumnSpan="1" Keyboard="Numeric"
-                           Text="{Binding EndMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+                           Text="{Binding EndMD_m, Mode=TwoWay}" />
 
                     <Label Grid.Row="2" Text="Step (m)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
@@ -121,7 +121,7 @@
 
                     <Label Grid.Row="2" Grid.Column="2" Text="Initial SABP (kPa)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="3" Keyboard="Numeric"
-                           Text="{Binding InitialSABP_kPa, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+                           Text="{Binding InitialSABP_kPa, Mode=TwoWay}" />
                 </Grid>
             </Frame>
 
