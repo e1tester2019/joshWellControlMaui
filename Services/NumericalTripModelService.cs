@@ -19,7 +19,7 @@ namespace JoshWellControl.Services
 	
 	public sealed class NumericalTripModelService : INumericalTripModelService
 	{
-		private const double G = 9.80665; // m/s²
+		private const double G = 9.81; // m/s²
 		private const double EPS = 1e-9;
 		private const double RhoAir_kgpm3 = 1.2;
 
@@ -452,7 +452,7 @@ namespace JoshWellControl.Services
 		}
 
 		// -------- StackOps (mutations shared by string/annulus) --------
-		private static class StackOps
+		public static class StackOps
 		{
 			/// Take exactly `lenReq` from the bottom of a stack, returning (len, mass, vol).
 			public static (double len, double mass, double vol) TakeBottomMassByLen(
@@ -602,6 +602,9 @@ namespace JoshWellControl.Services
 		static string f1(double x) => x.ToString("F1");
 		static string f2(double x) => x.ToString("F2");
 		static string f3(double x) => x.ToString("F3");
+		
+		static double EcdFrom(double pressure_kPa, double tvd_m)
+			=> tvd_m <= 1e-6 ? 0.0 : (pressure_kPa * 1000.0) / (G * tvd_m);
 
 		// -------- Core Run --------
 		public List<TripStep> Run(TripInput input, IGeometryService _geom)
@@ -712,6 +715,7 @@ namespace JoshWellControl.Services
 				if (need > 1e-12)
 				{
 					double useKill = Math.Min(need, backfillRemaining);
+					if (!input.SwitchToBaseAfterFixed) useKill = need;
 					if (useKill > 1e-12)
 					{
 						annulusStack.AddBackfillFromSurface(input.BackfillDensity_kgpm3, useKill, bitMD);
@@ -729,18 +733,14 @@ namespace JoshWellControl.Services
 
 					annulusStack.EnsureInvariants(bitMD);
 				}
-
 				// 5) Pressures and SABP using updated stacks and pocket
-				double P_ann_toBit_kPa = annulusStack.PressureAtBit_kPa(0.0, bitMD);
+				// double P_ann_toBit_kPa = annulusStack.PressureAtBit_kPa(0.0, bitMD);
 				double tdTvd = tvdOfMd(input.StartBitMD_m);
-				double P_pocket_toTD_kPa = PocketOps.PressureToTvd_kPa(pocketLayers, bitMD, tdTvd, tvdOfMd);
+				// double P_pocket_toTD_kPa = PocketOps.PressureToTvd_kPa(pocketLayers, bitMD, tdTvd, tvdOfMd);
 
 				// (re)add the TVD coverage diagnostics you used before:
 				double bTVD = tvdOfMd(bitMD);
 				double remainTvd = Math.Max(0, tdTvd - bTVD); // <-- for BuildKVs
-				
-				Console.WriteLine($" {backfillRemaining}");
-
 				double pocketTvdCovered = 0.0; // <-- for BuildKVs
 
 				foreach (var L in pocketLayers)
@@ -753,13 +753,26 @@ namespace JoshWellControl.Services
 				}
 
 				double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 * G * tdTvd / 1000.0;
-				sabp_kPa = Math.Max(0.0, targetP_TD_kPa - (P_ann_toBit_kPa + P_pocket_toTD_kPa));
+				//sabp_kPa = Math.Max(0.0, targetP_TD_kPa - (P_ann_toBit_kPa + P_pocket_toTD_kPa));
 
 				// 6) ESDs + record (bitMD is already nextMD)
+				
+				// NEW: build all three snapshots while stacks are in-scope for this step and use them to determine ECD.
+				var pocketRows = SnapshotPocketBelowBit(pocketLayers, bitMD, tvdOfMd);
+				var annulusRows = SnapshotStackAboveBit(annulusStack, bitMD, tvdOfMd, _geom);
+				var stringRows = SnapshotStackAboveBit(stringStack, bitMD, tvdOfMd, _geom);
+				// NEW: compute totals once
+				var totalsPocket = Sum(pocketRows);
+				var totalsAnnulus = Sum(annulusRows);
+				var totalsString = Sum(stringRows);
+				
+				sabp_kPa = targetP_TD_kPa - totalsPocket.DeltaP_kPa - totalsAnnulus.DeltaP_kPa;
+				
 				double bitTvd = tvdOfMd(bitMD);
-				double esdBit  = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, bitTvd, tvdOfMd, "BIT:");
-				double esdShoe = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, input.ShoeTvd_m, tvdOfMd, "SHOE:");
-				double esdTD   = Stack.ESD_kgpm3_WithCoverageCheck(annulusStack, pocketLayers, sabp_kPa, bitMD, tdTvd, tvdOfMd, "TD:");
+				double esdTD  = (totalsPocket.DeltaP_kPa + totalsAnnulus.DeltaP_kPa + sabp_kPa) / 0.00981 / tdTvd;
+				double esdBit = (totalsAnnulus.DeltaP_kPa + sabp_kPa) / bitTvd / 0.00981;
+				double esdShoe = -1;
+				
 				
 				esdBit = esdBit > 0 ? esdBit : 0;
 				
@@ -777,8 +790,8 @@ namespace JoshWellControl.Services
 					RhoMix: rhoMix,
 					PocketTvdCovered: pocketTvdCovered,
 					RemainTvd: remainTvd,
-					P_ann_toBit_kPa: P_ann_toBit_kPa,
-					P_pocket_toTD_kPa: P_pocket_toTD_kPa,
+					P_ann_toBit_kPa: totalsAnnulus.DeltaP_kPa,
+					P_pocket_toTD_kPa: totalsPocket.DeltaP_kPa,
 					TargetP_TD_kPa: targetP_TD_kPa,
 					SABP_kPa: sabp_kPa,
 					NeedBeforeFill_m3: needBeforeFill_m3,
@@ -786,17 +799,8 @@ namespace JoshWellControl.Services
 					UsedBase_m3: usedBaseThisStep_m3,
 					BackfillRemaining_m3: Math.Max(0.0, backfillRemaining)
 				);
-
+				
 				var kvs = BuildKVs(state);
-				// NEW: build all three snapshots while stacks are in-scope for this step
-				var pocketRows = SnapshotPocketBelowBit(pocketLayers, bitMD, tvdOfMd);
-				var annulusRows = SnapshotStackAboveBit(annulusStack, bitMD, tvdOfMd, _geom);
-				var stringRows = SnapshotStackAboveBit(stringStack, bitMD, tvdOfMd, _geom);
-				// NEW: compute totals once
-				var totalsPocket = Sum(pocketRows);
-				var totalsAnnulus = Sum(annulusRows);
-				var totalsString = Sum(stringRows);
-
 				var layers = SnapshotLayers(annulusStack, stringStack, pocketLayers, tvdOfMd, _geom, bitMD);
 
 				var tripStep = new TripStep
@@ -810,7 +814,7 @@ namespace JoshWellControl.Services
 					ESDatShoe_kgpm3 = esdShoe,
 					BackfillRemaining_m3 = Math.Max(0.0, backfillRemaining),
 					ESDatTD_kgpm3 = esdTD,
-					ESDatBottom_kgpm3 = esdShoe,
+					ESDatBottom_kgpm3 = esdTD,
 					BaseMud_kgpm3 = input.BaseMudDensity_kgpm3,
 					// diagnostics / UI
 					Details = kvs,
@@ -989,7 +993,7 @@ namespace JoshWellControl.Services
 			double baseDensity = str.DebugLayers.Count == 0 ? 0.0 : str.DebugLayers.Min(x => x.Rho);
 
 			RestructureStringForPitGain_StringOnly(str, bitMD, pitGain, slugDensity, baseDensity, geom);
-		}
+		} 
 
 		/// <summary>
 		/// Restructure STRING using known pit-gain volume (AIR at top, shift slug, fill with BASE).
