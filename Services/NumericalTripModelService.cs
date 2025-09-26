@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using JoshWellControl.Models;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Maui.Controls;
 
 namespace JoshWellControl.Services
 {
@@ -84,6 +86,8 @@ namespace JoshWellControl.Services
 
 			// If provided, use this for OD displacement per step; otherwise compute from geometry
 			public Func<double /*newBitMD*/, double /*oldBitMD*/, double /*m3*/>? PipeDisplacement_m3 { get; init; }
+			
+			public bool HoldSABPOpen { get; init; } = false; // NEW: keep SABP at 0 during the run
 		}
 
 		// -------- Internal model --------
@@ -630,7 +634,7 @@ namespace JoshWellControl.Services
 
 			// One-time equalization to create pit gain & re-stripe the string (air/slug/base)
 			EqualizeAcrossBit_Once(stringStack, annulusStack, ref sabp_kPa, bitMD, input.SlugTotalVolume_m3, _geom);
-
+			
 			// Track slug for UI/debug (optional)
 			var slug0 = FindSlugSpan(stringStack.DebugLayers, input.SlugDensity_kgpm3);
 
@@ -765,8 +769,17 @@ namespace JoshWellControl.Services
 				var totalsPocket = Sum(pocketRows);
 				var totalsAnnulus = Sum(annulusRows);
 				var totalsString = Sum(stringRows);
-				
-				sabp_kPa = targetP_TD_kPa - totalsPocket.DeltaP_kPa - totalsAnnulus.DeltaP_kPa;
+				double sabp_kpa_raw = 0;
+
+				if (input.HoldSABPOpen)
+				{
+					sabp_kPa = 0;
+					sabp_kpa_raw = targetP_TD_kPa - totalsPocket.DeltaP_kPa - totalsAnnulus.DeltaP_kPa;
+				}
+				else
+				{
+					sabp_kPa = Math.Max(0, targetP_TD_kPa - totalsPocket.DeltaP_kPa - totalsAnnulus.DeltaP_kPa);
+				}
 				
 				double bitTvd = tvdOfMd(bitMD);
 				double esdTD  = (totalsPocket.DeltaP_kPa + totalsAnnulus.DeltaP_kPa + sabp_kPa) / 0.00981 / tdTvd;
@@ -808,6 +821,7 @@ namespace JoshWellControl.Services
 					BitMD_m = bitMD,
 					BitTVD_m = bitTvd,
 					SABP_kPa = sabp_kPa,
+					SABP_kPa_Raw = sabp_kpa_raw,
 					ShoeTVD_m = input.ShoeTvd_m,
 					BottomTVD_m = endOfWellTD,
 					ESDatBit_kgpm3 = esdBit,

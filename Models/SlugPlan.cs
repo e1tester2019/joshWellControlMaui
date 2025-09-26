@@ -13,4 +13,6 @@ public sealed partial class SlugPlan : ObservableObject
 	[ObservableProperty] private double killPipePressure_kPa;
 	[ObservableProperty] private double mudWeightDiff_kgpm3;
 	[ObservableProperty] private double pipeKillMudWeightDiff_kgpm3;
+	[ObservableProperty] private double desiredSlugDelta_kgpm3 = 250;
+
 }

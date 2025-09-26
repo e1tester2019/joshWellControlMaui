@@ -42,7 +42,8 @@ public abstract class StateBackedViewModel : ObservableObject, IDisposable
     protected void Save()
     {
         if (Storage != null) Storage.Save(State);
-    } 
+    }
+    
     public virtual void Dispose() => Bus.UnregisterAll(this);
 
 

@@ -70,7 +70,8 @@ public static class MauiProgram
         builder.Services.AddSingleton<TripPlanViewModel>(sp =>
             new TripPlanViewModel(
                 sp.GetRequiredService<ProjectState>(),
-                sp.GetRequiredService<DefaultsService>()));
+                sp.GetRequiredService<DefaultsService>(),
+                sp.GetRequiredService<TrajectoryService>()));
 
         builder.Services.AddSingleton<SimulationViewModel>(sp =>
             new SimulationViewModel(

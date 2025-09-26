@@ -1,9 +1,12 @@
+using System;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using JoshWellControl.Models;
 using JoshWellControl.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Maui.Controls;
 
 namespace JoshWellControl.ViewModels;
 
@@ -33,12 +36,48 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 	[ObservableProperty] private double initialSABP_kPa = 300;
 
 	[ObservableProperty] private string status = "Edit values, then Apply.";
+	
+	private readonly TrajectoryService _trajectoryService;
+
+	partial void OnSlugPlaceAtMD_mChanged(double value)
+	{
+		SlugPlaceAtTVD_m = TvdFromMd(value);
+		SlugVolume_m3 = SlugVolume(value);
+	}
+
+	partial void OnBaseMudDensity_kgpm3Changed(double value)
+	{
+		KillWellPressure_kPa = ComputeKillWellPressure();
+		InitialSABP_kPa = KillWellPressure_kPa;
+	}
+
+	partial void OnDesiredOverKillDensity_kgpm3Changed(double value)
+	{
+		PorePressurePlusOverKillDensity_kgpm3 = PorePressurePlusOK(value);
+		KillWellPressure_kPa = ComputeKillWellPressure();
+		InitialSABP_kPa = KillWellPressure_kPa;
+	}
+
+	partial void OnStartMD_mChanged(double value)
+	{
+		BackfillFixedVol_m3 =  BackFillFixedVol(value);
+	}
+
+	partial void OnSlugDensity_kgpm3Changed(double value)
+	{
+		State.Slug.PipeKillMudWeightDiff_kgpm3 = value - BaseMudDensity_kgpm3;
+		State.Slug.KillPipePressure_kPa = ComputePipeKillPressure(State.Slug.PipeKillMudWeightDiff_kgpm3);
+	}
+	
 
 	public TripPlanViewModel(ProjectState state,
 		DefaultsService storage,
-		IMessenger? bus = null)
+		TrajectoryService trajectoryService,
+		IMessenger? bus = null
+		)
 		: base(state, storage, bus)
 	{
+		_trajectoryService = trajectoryService;
 		LoadFromState();
 	}
 
@@ -55,7 +94,7 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 		SlugPlaceAtMD_m = State.Slug.PlaceAtMD_m;
 		SlugPlaceAtTVD_m = State.Slug.PlaceAtTVD_m;
 		KillWellPressure_kPa = State.Slug.KillWellPressure_kPa;
-		KillAnnularPressure_kPa = State.Slug.KillAnnularPressure_kPa;
+		KillAnnularPressure_kPa = State.Settings.InitialSABP_kPa;
 		KillPipePressure_kPa = State.Slug.KillPipePressure_kPa;
 
 		BackfillFixedVol_m3 = State.Backfill.FixedVolume_m3;
@@ -109,6 +148,16 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 	}
 
 	[RelayCommand]
+	private void FindValues()
+	{
+		var projectViewModel = Application.Current.MainPage.Handler.MauiContext.Services.GetService<ProjectViewModel>();
+		if (projectViewModel != null)
+		{
+			projectViewModel.TryModeling();
+		}
+	}
+
+	[RelayCommand]
 	private void Defaults()
 	{
 		BaseMudDensity_kgpm3 = 1080;
@@ -155,5 +204,86 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 	{
 		Status = msg ??
 		         $"Base ρ={BaseMudDensity_kgpm3:F0} | Slug ρ={SlugDensity_kgpm3:F0}, V={SlugVolume_m3:F2} | Backfill V={BackfillFixedVol_m3:F2}@{BackfillDensity_kgpm3:F0} | {StartMD_m:F1}→{EndMD_m:F1}, step {Step_m:F1}, SABP {InitialSABP_kPa:F0} kPa";
+	}
+	
+	private double TvdFromMd(double md)
+	{
+		var _surveys = State.Surveys.ToList();
+		if (_surveys.Count == 0)
+			return 0.0;
+
+		// Clamp outside range
+		if (md <= _surveys[0].Md_m)
+			return _surveys[0].Tvd_m;
+		if (md >= _surveys[^1].Md_m)
+			return _surveys[^1].Tvd_m;
+
+		// Binary search for bracketing indices i..i+1 such that Md[i] <= md <= Md[i+1]
+		int lo = 0, hi = _surveys.Count - 1;
+		while (hi - lo > 1)
+		{
+			int mid = (lo + hi) >> 1;
+			if (_surveys[mid].Md_m <= md) lo = mid; else hi = mid;
+		}
+
+		var a = _surveys[lo];
+		var b = _surveys[hi];
+
+		double mdA = a.Md_m;
+		double mdB = b.Md_m;
+		double tvdA = a.Tvd_m;
+		double tvdB = b.Tvd_m;
+
+		if (mdB <= mdA + 1e-9) return tvdA; // guard degenerate
+
+		double t = (md - mdA) / (mdB - mdA);
+		return tvdA + t * (tvdB - tvdA);
+	}
+
+	private double SlugVolume(double md)
+	{
+		var drillString = State.DrillString.FirstOrDefault()?.Tubular.InnerDiameter_mm;
+		if  (drillString == null) return 0.0;
+
+		var capacity = Math.Pow(drillString.Value, 2) * 0.0007854 / 1000;
+
+		var volumeOfSlug = capacity * md;
+
+		return volumeOfSlug;
+	}
+
+	private double BackFillFixedVol(double md)
+	{
+		
+		var drillStringID = State.DrillString.FirstOrDefault()?.Tubular.InnerDiameter_mm;
+		var drillSTringOD = State.DrillString.FirstOrDefault()?.Tubular.OuterDiameter_mm;
+		if  (drillStringID == null || drillSTringOD == null) return 0.0;
+
+		var displacement = (Math.Pow(drillSTringOD.Value,2) - Math.Pow(drillStringID.Value, 2)) * 0.0007854 / 1000;
+
+		var strindDisplacementVolume = displacement * md;
+
+		return strindDisplacementVolume;
+	}
+
+	private double PorePressurePlusOK(double ok)
+	{
+		return ok + State.Window.Pore.Gradient_kgpm3perm;
+	}
+
+	private double ComputeKillWellPressure()
+	{
+		double killWellPressure = 0.0;
+		var mWDiff = PorePressurePlusOverKillDensity_kgpm3 - BaseMudDensity_kgpm3;
+		var tdTvd = State.Surveys.Max(s => s.Tvd_m);
+		killWellPressure = mWDiff * tdTvd * 0.00981;
+		return killWellPressure;
+	}
+
+	private double ComputePipeKillPressure(double mwDiff)
+	{
+		//Todo figure out a way to compute this because we do not have a single column of fluids if we are mixing.
+		double pipeKillPressure = 0.0;
+		return pipeKillPressure;
 	}
 }

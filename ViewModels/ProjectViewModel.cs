@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.Messaging;
 using JoshWellControl.Helpers;
@@ -20,6 +21,9 @@ public sealed class ProjectViewModel : StateBackedViewModel
 	public SimulationViewModel Simulation { get; }
 	public WindowViewModel Window { get; }
 
+	private readonly ITrajectoryService trajectoryService;
+	private readonly INumericalTripModelService numericalTripModelService;
+
 	public ProjectViewModel(
 		ProjectState state,
 		DefaultsService storage,
@@ -38,6 +42,9 @@ public sealed class ProjectViewModel : StateBackedViewModel
 		Surveys = surveys;
 		TripPlan = tripPlan;
 		Simulation = simulation;
+
+		numericalTripModelService = engine;
+		trajectoryService = traj;
 
 		Bus.Register<DrillStringAppliedMessage>(this, (_, __) => UpdateModelling());
 	}
@@ -62,6 +69,29 @@ public sealed class ProjectViewModel : StateBackedViewModel
 		TripPlan.FlushToState();
 		Window.FlushToState();
 		Save();
+	}
+
+	public void TryModeling(double slugOverbalance = 250)
+	{
+		// Example: keep slug 250 kg/m³ heavier than kill, and solve for kill so final SABP ~ 0 kPa
+		var (rhoKill, proof) = SolveKillAndSlugForZeroSABP(
+			slugMinusKill_kgpm3: State.Slug.DesiredSlugDelta_kgpm3);
+
+		// Optionally push result into state / UI
+		State.Backfill.BackfillDensity_kgpm3 = rhoKill;
+		State.Slug.Density_kgpm3 = rhoKill + slugOverbalance;
+
+		if (!State.Backfill.SwitchToBaseAfterFixed)
+		{
+			var rKill = FindBackfillKillDensityByBisection(
+            	numericalTripModelService,
+            	Application.Current.MainPage.Handler.MauiContext.Services.GetService<TrajectoryService>(),
+            	State);
+    
+            State.Backfill.BackfillDensity_kgpm3 = rKill;
+		}
+
+		TripPlan.LoadFromState();
 	}
 
 	protected void UpdateModelling()
@@ -132,76 +162,101 @@ public sealed class ProjectViewModel : StateBackedViewModel
 		INumericalTripModelService engine,
 		TrajectoryService traj,
 		ProjectState state,
-		double rhoBase_kgpm3,
-		double rhoMin_kgpm3 = 900, // lower bound
-		double rhoMax_kgpm3 = 2400, // upper bound
-		int maxIter = 24,
-		double tol_kPa = 0.5) // how close to 0 kPa we accept
+		double? rhoMinOpt_kgpm3 = null, // if null, start at base mud
+		double? rhoMaxOpt_kgpm3 = null, // if null, base + 800
+		int maxIter = 60,
+		double tol_kPa = 0.5)
 	{
-		// 1) Prepare geometry & TVD delegate from *current* state
+		// 1) Geometry + TVD mapping built from *current* state
 		var geom = new GeometryService(state.DrillString, state.Annulus);
-		var surveys = state.Surveys;
-		traj.SetSurveys(surveys);
+		traj.SetSurveys(state.Surveys);
 		Func<double, double> tvdOfMd = md => traj.TvdFromMd(md);
 
-		// Helper: run once at a given rhoKill and return END sabp (kPa)
-		double RunAndGetFinalSabp(double rhoKill)
+		// Big "infinite" kill volume so we never run out
+		const double INF_VOL = 1e12;
+
+		// Helper: run with a given kill density and return final RAW SABP
+		double RunAndGetFinalSabpRaw(double rhoKill)
 		{
 			var input = new NumericalTripModelService.TripInput
 			{
 				TvdOfMd = tvdOfMd,
 				ShoeTvd_m = tvdOfMd(state.DrillString.Max(x => x.ToMD_m)),
+
 				StartBitMD_m = state.Settings.StartMD_m,
-				EndMD_m = state.Settings.EndMD_m, // should be 0
+				EndMD_m = state.Settings.EndMD_m, // 0 for surface
 				Step_m = state.Settings.Step_m,
-				BaseMudDensity_kgpm3 = rhoBase_kgpm3,
+
+				BaseMudDensity_kgpm3 = state.Settings.BaseMudDensity_kgpm3,
+
+				// keep YOUR slug as-is (we’re just solving kill density)
 				SlugDensity_kgpm3 = state.Slug.Density_kgpm3,
 				SlugPlaceAtMD_m = state.Slug.PlaceAtMD_m,
 				SlugTotalVolume_m3 = state.Slug.TotalVolume_m3,
-				BackfillDensity_kgpm3 = rhoKill, // <— the variable we’re solving
-				FixedBackfillVolume_m3 = state.Backfill.FixedVolume_m3,
-				SwitchToBaseAfterFixed = false,
+
+				// <-- The unknown we're solving for:
+				BackfillDensity_kgpm3 = rhoKill,
+				FixedBackfillVolume_m3 = INF_VOL, // never runs out
+				SwitchToBaseAfterFixed = false, // never switch
+
 				TargetESDAtBit_kgpm3 = state.Settings.PorePressurePlusOverKill_kgpm3,
 				InitialSABP_kPa = state.Settings.InitialSABP_kPa,
+
+				CrackFloatPressure_kPa = state.Settings.CrackFloatsPressure_kPa,
+
 				PipeDisplacement_m3 = (from, to) => PipeDispFromSections(state.DrillString, from, to),
-				CrackFloatPressure_kPa = state.Settings.CrackFloatsPressure_kPa
+
+				// If your model supports it and you want *diagnostic* raw SABP,
+				// keep applied SABP clamped, but solver reads SABP_kPa_Raw from the step.
+				HoldSABPOpen = true
 			};
 
 			var steps = engine.Run(input, geom);
-			// last step should be bitMD≈EndMD_m; take its SABP
-			return steps.Count == 0 ? double.NaN : steps[^1].SABP_kPa;
+			if (steps.Count == 0) return double.NaN;
+
+			// Use RAW (unclamped) value from the last step!
+			return steps[^1].SABP_kPa_Raw;
 		}
 
-		// 2) Evaluate brackets
-		double fMin = RunAndGetFinalSabp(rhoMin_kgpm3);
-		double fMax = RunAndGetFinalSabp(rhoMax_kgpm3);
+		// 2) Initial bracket: start from base mud to "heavy enough"
+		double baseRho = state.Settings.BaseMudDensity_kgpm3;
+		double lo = rhoMinOpt_kgpm3 ?? baseRho; // often ~base mud
+		double hi = rhoMaxOpt_kgpm3 ?? (baseRho + 800); // generous
 
-		// We want f(rho)=0 with f monotone decreasing. Ensure the root is bracketed.
-		// If not bracketed, widen or early-return sensible fallback.
-		if (double.IsNaN(fMin) || double.IsNaN(fMax))
-			return rhoBase_kgpm3;
+		double flo = RunAndGetFinalSabpRaw(lo);
+		double fhi = RunAndGetFinalSabpRaw(hi);
 
-		// If fMin <= 0 already, density is overkill at the low bound
-		if (fMin <= tol_kPa) return rhoMin_kgpm3;
-		// If fMax > 0, even very heavy kill still needs SABP -> cannot hit 0
-		if (fMax > tol_kPa) return rhoMax_kgpm3;
+		// Widen until we straddle zero (or give up after a few tries)
+		int widen = 0;
+		while (!(flo <= 0 && fhi >= 0) && !(flo >= 0 && fhi <= 0) && widen++ < 10)
+		{
+			// assume monotone decreasing: SABP_raw goes DOWN as rho goes UP
+			lo = Math.Max(100, lo - 200);
+			hi = hi + 300;
 
-		double lo = rhoMin_kgpm3, hi = rhoMax_kgpm3;
-		double flo = fMin, fhi = fMax;
+			flo = RunAndGetFinalSabpRaw(lo);
+			fhi = RunAndGetFinalSabpRaw(hi);
+		}
 
+		if (double.IsNaN(flo) || double.IsNaN(fhi))
+			return baseRho; // fallback
+
+		// If low bound already ≤0, it’s overkill at the low end → return lo
+		if (flo <= tol_kPa) return lo;
+		// If high bound still >0, even heavy mud cannot reach 0 → return hi
+		if (fhi > tol_kPa) return hi;
+
+		// 3) Bisection
 		for (int i = 0; i < maxIter; i++)
 		{
 			double mid = 0.5 * (lo + hi);
-			double fmid = RunAndGetFinalSabp(mid);
+			double fmid = RunAndGetFinalSabpRaw(mid);
+			if (double.IsNaN(fmid)) break;
 
-			if (double.IsNaN(fmid))
-				break;
-
-			// Target is 0. Accept within tolerance.
 			if (Math.Abs(fmid) <= tol_kPa)
 				return mid;
 
-			// Because f is decreasing: if fmid > 0, need MORE density -> move lo up
+			// monotone decreasing: fmid>0 => need MORE density
 			if (fmid > 0)
 			{
 				lo = mid;
@@ -214,7 +269,7 @@ public sealed class ProjectViewModel : StateBackedViewModel
 			}
 		}
 
-		// Return best guess (closer to 0)
+		// Best guess (closest to zero)
 		return Math.Abs(flo) < Math.Abs(fhi) ? lo : hi;
 	}
 
@@ -239,5 +294,159 @@ public sealed class ProjectViewModel : StateBackedViewModel
 		}
 
 		return total_m3;
+	}
+
+	private (double killRho, List<TripStep> proof) SolveKillAndSlugForZeroSABP(
+		double slugMinusKill_kgpm3 = 250,
+		double tol_kPa = 1,
+		int maxIter = 300,
+		double minKill_kgpm3 = 800, // safer, realistic floor
+		double maxKill_kgpm3 = 2400, // realistic ceiling
+		bool forceDryPipe = false)
+	{
+		// ---- Wiring ----
+		var _trajectory = Application.Current.MainPage.Handler.MauiContext.Services.GetService<TrajectoryService>();
+		if (_trajectory == null) return (0, new List<TripStep>());
+		_trajectory.SetSurveys(State.Surveys);
+		var geom = new GeometryService(State.DrillString, State.Annulus);
+
+		const double INF_VOL = 1e12;
+		const double FORCE_CLOSED = 1e9;
+		double crack = forceDryPipe ? FORCE_CLOSED : State.Settings.CrackFloatsPressure_kPa;
+
+		(double sabp, List<TripStep> run) Eval(double killRho)
+		{
+			double slugRho = killRho + slugMinusKill_kgpm3;
+
+			var res = numericalTripModelService.Run(new NumericalTripModelService.TripInput
+			{
+				TvdOfMd = md => _trajectory.TvdFromMd(md),
+				ShoeTvd_m = _trajectory.TvdFromMd(State.DrillString.Max(x => x.ToMD_m)),
+
+				StartBitMD_m = State.Settings.StartMD_m,
+				EndMD_m = State.Settings.EndMD_m,
+				Step_m = State.Settings.Step_m,
+
+				BaseMudDensity_kgpm3 = State.Settings.BaseMudDensity_kgpm3,
+
+				SlugDensity_kgpm3 = slugRho,
+				SlugPlaceAtMD_m = State.Slug.PlaceAtMD_m,
+				SlugTotalVolume_m3 = State.Slug.TotalVolume_m3,
+
+				BackfillDensity_kgpm3 = killRho,
+				FixedBackfillVolume_m3 = INF_VOL,
+				SwitchToBaseAfterFixed = false,
+
+				TargetESDAtBit_kgpm3 = State.Settings.PorePressurePlusOverKill_kgpm3,
+				InitialSABP_kPa = State.Settings.InitialSABP_kPa,
+
+				CrackFloatPressure_kPa = crack,
+
+				PipeDisplacement_m3 = (from, to) => PipeDispFromSections(State.DrillString, from, to),
+				HoldSABPOpen = true
+			}, geom);
+
+			double finalSabp = (res.Count > 0) ? res[^1].SABP_kPa : double.NaN;
+			return (finalSabp, res);
+		}
+
+		// ---- 1) Seed guess near pore+OK at shoe (rule of thumb) ----
+		// If you have a quick estimate, use it. Otherwise center bracket around BaseMud.
+		double baseRho = State.Settings.BaseMudDensity_kgpm3;
+		double g = Math.Clamp(baseRho + 150, minKill_kgpm3, maxKill_kgpm3);
+
+		var (sg, rg) = Eval(g);
+		if (!double.IsNaN(sg) && Math.Abs(sg) <= tol_kPa)
+			return (g, rg);
+
+		// ---- 2) Actively bracket: walk outwards until sign changes ----
+		double a = g, b = g;
+		double fa = sg, fb = sg;
+
+		double step = 100; // kg/m3 step for expansion
+		bool bracketed = false;
+
+		for (int i = 0; i < 20 && !bracketed; i++)
+		{
+			// Expand low side
+			a = Math.Max(minKill_kgpm3, a - step);
+			(fa, _) = Eval(a);
+			if (!double.IsNaN(fa) && Math.Sign(fa) != Math.Sign(sg))
+			{
+				bracketed = true;
+				b = g;
+				fb = sg;
+				break;
+			}
+
+			// Expand high side
+			b = Math.Min(maxKill_kgpm3, b + step);
+			(fb, _) = Eval(b);
+			if (!double.IsNaN(fb) && Math.Sign(fb) != Math.Sign(sg))
+			{
+				bracketed = true;
+				a = g;
+				fa = sg;
+				break;
+			}
+
+			step *= 1.5; // widen expansion
+		}
+
+		// ---- 3) If still not bracketed, pick best absolute SABP over a coarse scan ----
+		if (!bracketed)
+		{
+			double bestKill = g, bestAbs = double.IsNaN(sg) ? double.PositiveInfinity : Math.Abs(sg);
+			List<TripStep> bestRun = rg;
+
+			for (double k = minKill_kgpm3; k <= maxKill_kgpm3; k += 50)
+			{
+				var (s, r) = Eval(k);
+				if (!double.IsNaN(s) && Math.Abs(s) < bestAbs)
+				{
+					bestAbs = Math.Abs(s);
+					bestKill = k;
+					bestRun = r;
+					if (bestAbs <= tol_kPa) break;
+				}
+			}
+
+			return (bestKill, bestRun);
+		}
+
+		// ---- 4) Bisection on [a,b] where fa and fb have opposite signs ----
+		double left = a, right = b;
+		double fL = fa, fR = fb;
+		List<TripStep> proof = rg;
+		double bestKillB = g;
+		double bestAbsB = Math.Abs(sg);
+
+		for (int it = 0; it < maxIter; it++)
+		{
+			double mid = 0.5 * (left + right);
+			var (fm, rm) = Eval(mid);
+			if (!double.IsNaN(fm) && Math.Abs(fm) < bestAbsB)
+			{
+				bestAbsB = Math.Abs(fm);
+				bestKillB = mid;
+				proof = rm;
+			}
+
+			if (double.IsNaN(fm) || Math.Abs(fm) <= tol_kPa)
+				return (mid, rm);
+
+			if (Math.Sign(fm) == Math.Sign(fL))
+			{
+				left = mid;
+				fL = fm;
+			}
+			else
+			{
+				right = mid;
+				fR = fm;
+			}
+		}
+
+		return (bestKillB, proof);
 	}
 }

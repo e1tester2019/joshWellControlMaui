@@ -14,6 +14,9 @@
         <ToolbarItem Text="Apply"
                      Priority="0" Order="Primary"
                      Command="{Binding ApplyCommand}" />
+        <ToolbarItem Text="Find Values"
+                     Priority="0" Order="Primary"
+                     Command="{Binding FindValuesCommand}" />
         <ToolbarItem Text="Defaults"
                      Priority="1" Order="Secondary"
                      Command="{Binding DefaultsCommand}" />
