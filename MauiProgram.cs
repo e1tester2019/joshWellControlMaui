@@ -85,6 +85,13 @@ public static class MauiProgram
                 sp.GetRequiredService<IInstructionBuilderService>(),
                 sp.GetRequiredService<ProjectState>(),
                 sp.GetRequiredService<INumericalTripModelService>()));
+        
+        builder.Services.AddSingleton<SwabViewModel>(sp => 
+            new SwabViewModel(
+            sp.GetRequiredService<ISwabEstimatorService>(),
+            sp.GetRequiredService<ITrajectoryService>(),
+            sp.GetRequiredService<ProjectState>(),
+            sp.GetRequiredService<DefaultsService>()));
 
         // -----------------------------
         // Pages (transient)
@@ -93,9 +100,11 @@ public static class MauiProgram
         builder.Services.AddSingleton<DrillStringPage>();
         builder.Services.AddSingleton<AnnulusPage>();
         builder.Services.AddSingleton<WindowPage>();
+        builder.Services.AddSingleton<SwabPage>();
         builder.Services.AddSingleton<TripPlanPage>();
         builder.Services.AddSingleton<SimulationPage>();
         builder.Services.AddSingleton<InstructionsPage>();
+        
 
         
         var app = builder.Build();

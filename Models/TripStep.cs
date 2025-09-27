@@ -11,8 +11,12 @@ public sealed class TripStep
 	public double ESDatShoe_kgpm3 { get; init; }
 	public double ShoeTVD_m { get; init; }
 	public double SABP_kPa { get; init; }
-	public double SlugTopMD_m { get; init; }
 	public double SABP_kPa_Raw { get; init; }
+	
+	public double SwabDropToBit_kPa { get; init; }
+	public double SABP_Dynamic_kPa { get; init; }
+	
+	public double SlugTopMD_m { get; init; }
 	public double SlugBottomMD_m { get; init; }
 	public double BackfillRemaining_m3 { get; init; }
 	

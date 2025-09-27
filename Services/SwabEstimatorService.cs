@@ -2,206 +2,346 @@ using System;
 using System.Collections.Generic;
 using JoshWellControl.Models;
 
-namespace JoshWellControl.Services;
-public enum RheologyModel { PowerLaw, Bingham }
-
-public sealed class SwabInputService
+namespace JoshWellControl.Services
 {
-    // Common
-    public double Rho_kgpm3 { get; set; }              // Mud density
-    public double HoistSpeed_mps { get; set; }         // Pipe upward speed
-    public double EccentricityFactor { get; set; } = 1.0; // 1.0..1.3 conservative bump
-    public SwabModelType Model { get; set; } = SwabModelType.PowerLawApprox;
-
-    // Power-Law: tau = K * (gamma)^n
-    public double? PL_K_Pa_s_n { get; set; }           // Consistency K [Pa·s^n]
-    public double? PL_n { get; set; }                  // Flow index n [-]
-
-    // Bingham (will be converted to equivalent PL)
-    public double? BG_YieldStress_Pa { get; set; }     // τ_y [Pa]
-    public double? BG_PlasticVisc_Pa_s { get; set; }   // PV [Pa·s]
-
-    // Path / integration
-    public double StartMD_m { get; set; }
-    public double EndMD_m { get; set; }                // shallower MD (toward surface)
-    public double Step_m { get; set; } = 5.0;
-
-    // SABP suggestion
-    public double SabpSafetyFactor { get; set; } = 1.15;
-}
-
-public sealed class SwabSegmentResult
-{
-    public double MD_m { get; init; }
-    public double TVD_m { get; init; }
-    public double Dh_m { get; init; }
-    public double Va_mps { get; init; }
-    public double DpPerM_PaPerM { get; init; }  // ΔP/L [Pa/m]
-    public double CumSwab_kPa { get; init; }    // integrated to this MD (downstream to upstream)
-    public bool   Laminar { get; init; }
-    public double Re_g { get; init; }
-}
-
-public sealed class SwabEstimate
-{
-    public IReadOnlyList<SwabSegmentResult> Profile { get; init; } = Array.Empty<SwabSegmentResult>();
-    public double TotalSwab_kPa { get; init; }     // from StartMD to EndMD
-    public double RecommendedSABP_kPa { get; init; }
-    public bool   NonLaminarFlag { get; init; }    // true if any segment exceeded laminar criterion
-}
-
-public interface ITrajectorySampler
-{
-    double TVDofMD(double md);
-}
-
-public sealed class LambdaTvd : ITrajectorySampler
-{
-    private readonly Func<double, double> _tvd;
-
-    public LambdaTvd(Func<double, double> tvd) => _tvd = tvd;
-
-    public double TVDofMD(double md) => _tvd(md);
-}
-
-public interface ISwabEstimatorService
-{
-    SwabEstimate Estimate(SwabInputService input, IGeometryService geom, ITrajectorySampler? traj = null);
-}
-
-public sealed class SwabEstimatorService : ISwabEstimatorService
-{
-    private const double G = 9.80665;
-
-    public SwabEstimate Estimate(SwabInputService input, IGeometryService geom, ITrajectorySampler? traj = null)
+    public sealed class SwabInputService
     {
-        Validate(input);
+        // Fluid & speed (report-friendly)
+        public double Rho_kgpm3 { get; set; }                 // mud density [kg/m^3]
+        public double HoistSpeed_mpermin { get; set; }        // hoist speed [m/min]
+        internal double HoistSpeed_mps => HoistSpeed_mpermin / 60.0; // internal [m/s]
 
-        // Resolve rheology to Power-Law K, n
-        (double K, double n) = input.Model switch
+        public double EccentricityFactor { get; set; } = 1.0; // 1.0–1.3
+        public SwabModelType Model { get; set; } = SwabModelType.PowerLawApprox;
+
+        // Preferred rheology: Fann 35 (dial units)
+        public double? Theta600 { get; set; }
+        public double? Theta300 { get; set; }
+
+        // Manual Power-Law fallback (SI)
+        public double? PL_K_Pa_s_n { get; set; }              // K [Pa·s^n]
+        public double? PL_n { get; set; }                     // n [-]
+
+        // Manual Bingham fallback (report → SI inside)
+        public double? BG_YieldStress_Pa { get; set; }        // YP [Pa]
+        public double? BG_PlasticVisc_mPa_s { get; set; }     // PV [mPa·s] (≡ cP)
+
+        // Path / integration
+        public double StartMD_m { get; set; }
+        public double EndMD_m { get; set; }
+        public double Step_m { get; set; } = 5.0;
+
+        // SABP suggestion
+        public double SabpSafetyFactor { get; set; } = 1.15;
+    }
+
+    public sealed class SwabSegmentResult
+    {
+        public double MD_m { get; init; }
+        public double TVD_m { get; init; }
+        public double Dh_m { get; init; }             // hydraulic clearance [m]
+        public double Va_mps { get; init; }           // induced annular velocity [m/s]
+        public double DpPerM_PaPerM { get; init; }    // ΔP/L [Pa/m]
+        public double CumSwab_kPa { get; init; }      // cumulative [kPa]
+        public bool   Laminar { get; init; }
+        public double Re_g { get; init; }             // PL: Metzner–Reed Re_g; BG: ReB
+    }
+
+    public sealed class SwabEstimate
+    {
+        public IReadOnlyList<SwabSegmentResult> Profile { get; init; } = Array.Empty<SwabSegmentResult>();
+        public double TotalSwab_kPa { get; init; }
+        public double RecommendedSABP_kPa { get; init; }
+        public bool   NonLaminarFlag { get; init; }
+    }
+
+    public interface ITrajectorySampler { double TVDofMD(double md); }
+    public sealed class LambdaTvd : ITrajectorySampler
+    {
+        private readonly Func<double, double> _tvd;
+        public LambdaTvd(Func<double, double> tvd) => _tvd = tvd;
+        public double TVDofMD(double md) => _tvd(md);
+    }
+
+    public interface ISwabEstimatorService
+    {
+        SwabEstimate Estimate(SwabInputService input, IGeometryService geom, ITrajectorySampler? traj = null);
+    }
+
+    public sealed class SwabEstimatorService : ISwabEstimatorService
+    {
+        // ---- constants ----
+        private const double PaPerLbPer100ft2 = 0.4788; // Pa per lb/100 ft^2
+        private const double g600 = 1022.0; // s^-1
+        private const double g300 = 511.0;  // s^-1
+
+        public SwabEstimate Estimate(SwabInputService input, IGeometryService geom, ITrajectorySampler? traj = null)
         {
-            SwabModelType.PowerLawApprox => (input.PL_K_Pa_s_n!.Value, input.PL_n!.Value),
-            SwabModelType.SimpleBingham  => ToEquivalentPL(input, geom), // uses local Va/Dh at mid-path
-            _ => throw new NotSupportedException()
-        };
+            Validate(input);
 
-        var prof = new List<SwabSegmentResult>();
-        bool anyNonLaminar = false;
+            bool hasFann = input.Theta600.HasValue && input.Theta600.Value > 0 && input.Theta300.HasValue && input.Theta300.Value > 0;
 
-        double cumSwab_Pa = 0.0;
-        var sign = Math.Sign(input.EndMD_m - input.StartMD_m);
-        if (sign == 0) throw new ArgumentException("StartMD and EndMD cannot be equal.");
-        double step = Math.Abs(input.Step_m) * sign;
+            // Resolve base rheology params once
+            double K_global = 0.0, n_global = 1.0; // PL (for PowerLawApprox)
+            double tauY = 0.0, mu_p = 0.0;         // Bingham SI (for BG & PL-low-shear)
 
-        // Integrate from deeper MD toward shallower (typical hoist)
-        for (double md = input.StartMD_m; sign > 0 ? md <= input.EndMD_m : md >= input.EndMD_m; md += step)
-        {
-            // Geometry at this MD
-            double Do = Math.Max(geom.PipeOD_m(md), 1e-6);
-            double Dhole = Math.Max(geom.HoleOD_m(md), Do + 1e-6);
-            double Dh = Dhole - Do;
-
-            // Areas
-            double ApipeOD = Math.PI * Do * Do / 4.0;
-            double Aann = Math.PI * (Dhole * Dhole - Do * Do) / 4.0;
-
-            // Effective annular velocity (downward)
-            double Va = input.HoistSpeed_mps * (ApipeOD / Aann) * input.EccentricityFactor;
-
-            // Power-law hydraulics (Metzner–Reed laminar)
-            var (dPperM_PaPerM, Re_g, laminar) = PL_LaminarGradient(input.Rho_kgpm3, K, n, Va, Dh);
-            if (!laminar) anyNonLaminar = true;
-
-            double dL = Math.Min(Math.Abs(step), Math.Abs(md - input.EndMD_m));
-            double dP = dPperM_PaPerM * dL; // Pa
-            cumSwab_Pa += dP;
-
-            prof.Add(new SwabSegmentResult
+            if (hasFann)
             {
-                MD_m = md,
-                TVD_m = traj?.TVDofMD(md) ?? 0.0,
-                Dh_m = Dh,
-                Va_mps = Va,
-                DpPerM_PaPerM = dPperM_PaPerM,
-                CumSwab_kPa = cumSwab_Pa / 1000.0,
-                Laminar = laminar,
-                Re_g = Re_g
-            });
+                (tauY, mu_p) = Bingham_From600_300(input.Theta600!.Value, input.Theta300!.Value);
+                if (input.Model == SwabModelType.PowerLawApprox)
+                {
+                    (K_global, n_global) = PL_From600_300(input.Theta600.Value, input.Theta300.Value);
+                }
+            }
+            else
+            {
+                // fallbacks if Fann missing
+                tauY = input.BG_YieldStress_Pa ?? 0.0;
+                mu_p = (input.BG_PlasticVisc_mPa_s ?? 0.0) * 1e-3; // mPa·s → Pa·s
+                if (input.Model == SwabModelType.PowerLawApprox)
+                {
+                    K_global = input.PL_K_Pa_s_n!.Value;
+                    n_global = input.PL_n!.Value;
+                }
+            }
 
-            if (Math.Abs(md - input.EndMD_m) < 0.5 * Math.Abs(step)) break; // stop cleanly
+            var prof = new List<SwabSegmentResult>();
+            bool anyNonLaminar = false;
+            double cumSwab_Pa = 0.0;
+
+            int dir = Math.Sign(input.EndMD_m - input.StartMD_m);
+            if (dir == 0) throw new ArgumentException("StartMD and EndMD cannot be equal.");
+
+            double stepMag = Math.Abs(input.Step_m);
+            double md = input.StartMD_m;
+
+            while (true)
+            {
+                // clamp step to land exactly on EndMD_m
+                double next = dir > 0 ? Math.Min(md + stepMag, input.EndMD_m)
+                                      : Math.Max(md - stepMag, input.EndMD_m);
+                double segLen = Math.Abs(next - md);
+                if (segLen <= 0) break;
+
+                // sample geometry at segment midpoint
+                double mdMid = 0.5 * (md + next);
+
+                // geometry (service assumed to return mm) → compare in mm, then convert once
+                double Do_mm    = Math.Max(geom.PipeOD_m(mdMid), 0.001);
+                double Dhole_mm = Math.Max(geom.HoleOD_m(mdMid), Do_mm + 0.10); // ensure hole>pipe
+
+                double Do    = Do_mm / 1000.0;    // m
+                double Dhole = Dhole_mm / 1000.0; // m
+                double Dh    = Math.Max(Dhole - Do, 1e-6);
+
+                // areas (m^2)
+                double ApipeOD = Math.PI * Do * Do / 4.0;
+                double Aann    = Math.PI * (Dhole * Dhole - Do * Do) / 4.0;
+                if (Aann <= 1e-10) throw new InvalidOperationException("Annulus area too small.");
+
+                // induced annular velocity (m/s)
+                double Va = Math.Max(input.HoistSpeed_mps * (ApipeOD / Aann) * input.EccentricityFactor, 1e-12);
+
+                // model branch
+                double dPperM, ReShown; bool lam;
+                if (input.Model == SwabModelType.PowerLawApprox)
+                {
+                    var r = PL_LaminarGradient(input.Rho_kgpm3, K_global, n_global, Va, Dh);
+                    dPperM  = r.dPperM; ReShown = r.Re_g; lam = r.laminar;
+                }
+                else if (input.Model == SwabModelType.PowerLawLowShearMatched)
+                {
+                    // Fit PL locally from Bingham (τy, μp) around this segment’s shear
+                    double gammaOp = Math.Max(8.0 * Va / Dh, 1e-3); // s^-1
+                    var (Kloc, nloc) = PL_FitFromBinghamAtShearBand(tauY, mu_p, gammaOp);
+                    var r = PL_LaminarGradient(input.Rho_kgpm3, Kloc, nloc, Va, Dh);
+                    dPperM  = r.dPperM; ReShown = r.Re_g; lam = r.laminar;
+                }
+                else // SimpleBingham
+                {
+                    var r = Bingham_Laminar_BR_Solve(input.Rho_kgpm3, tauY, mu_p, Va, Dh);
+                    dPperM  = r.dPperM; ReShown = r.ReB; lam = r.laminar;
+                }
+
+                double dP = dPperM * segLen; // Pa
+                cumSwab_Pa += dP;
+                if (!lam) anyNonLaminar = true;
+
+                prof.Add(new SwabSegmentResult
+                {
+                    MD_m = next,
+                    TVD_m = traj?.TVDofMD(mdMid) ?? 0.0,
+                    Dh_m = Dh,
+                    Va_mps = Va,
+                    DpPerM_PaPerM = dPperM,
+                    CumSwab_kPa = cumSwab_Pa / 1000.0,
+                    Laminar = lam,
+                    Re_g = ReShown
+                });
+
+                md = next;
+                if (md == input.EndMD_m) break;
+            }
+
+            double total_kPa = cumSwab_Pa / 1000.0;
+            double recSABP_kPa = total_kPa * input.SabpSafetyFactor;
+
+            return new SwabEstimate
+            {
+                Profile = prof,
+                TotalSwab_kPa = total_kPa,
+                RecommendedSABP_kPa = recSABP_kPa,
+                NonLaminarFlag = anyNonLaminar
+            };
         }
 
-        double total_kPa = cumSwab_Pa / 1000.0;
-        double recSABP_kPa = total_kPa * input.SabpSafetyFactor;
+        // ---------------- helpers ----------------
 
-        return new SwabEstimate
+        private static void Validate(SwabInputService i)
         {
-            Profile = prof,
-            TotalSwab_kPa = total_kPa,
-            RecommendedSABP_kPa = recSABP_kPa,
-            NonLaminarFlag = anyNonLaminar
-        };
-    }
+            if (i.Rho_kgpm3 <= 500 || i.Rho_kgpm3 > 2000) throw new ArgumentException("Mud density (kg/m³) out of typical range.");
+            if (i.HoistSpeed_mpermin <= 0) throw new ArgumentException("Hoist speed must be > 0 (m/min).");
+            if (i.Step_m <= 0) throw new ArgumentException("Step must be > 0.");
 
-    private static void Validate(SwabInputService i)
-    {
-        if (i.Rho_kgpm3 <= 500 || i.Rho_kgpm3 > 2000) throw new ArgumentException("Mud density (kg/m³) out of typical range.");
-        if (i.HoistSpeed_mps <= 0) throw new ArgumentException("Hoist speed must be > 0.");
-        if (i.Step_m <= 0) throw new ArgumentException("Step must be > 0 (use Start/End order to control direction).");
+            bool hasFann = i.Theta600.HasValue && i.Theta300.HasValue;
+            if (hasFann)
+            {
+                double th600 = i.Theta600!.Value, th300 = i.Theta300!.Value;
+                if (!(th600 > th300 && th300 > 0)) throw new ArgumentException("Fann readings invalid: require θ600 > θ300 > 0.");
+            }
 
-        if (i.Model == SwabModelType.PowerLawApprox)
-        {
-            if (i.PL_K_Pa_s_n is null || i.PL_n is null) throw new ArgumentException("Power-law requires K and n.");
-            if (i.PL_K_Pa_s_n <= 0 || i.PL_n <= 0 || i.PL_n > 1.5) throw new ArgumentException("Check K>0 and 0<n<=1.5.");
+            if (i.Model == SwabModelType.PowerLawApprox)
+            {
+                if (!hasFann)
+                {
+                    if (i.PL_K_Pa_s_n is null || i.PL_n is null) throw new ArgumentException("Power-Law requires K and n.");
+                    if (i.PL_K_Pa_s_n <= 0 || i.PL_n <= 0 || i.PL_n > 1.5) throw new ArgumentException("Check K>0 and 0<n<=1.5.");
+                }
+            }
+            else if (i.Model == SwabModelType.PowerLawLowShearMatched || i.Model == SwabModelType.SimpleBingham)
+            {
+                bool hasManualBG = i.BG_YieldStress_Pa.HasValue && i.BG_PlasticVisc_mPa_s.HasValue;
+                if (!hasFann && !hasManualBG)
+                    throw new ArgumentException("Bingham/Low-shear PL requires 600/300 or YP/PV.");
+            }
         }
-        else
+
+        // Fann → PL (SI)
+        private static (double K, double n) PL_From600_300(double th600, double th300)
         {
-            if (i.BG_YieldStress_Pa is null || i.BG_PlasticVisc_Pa_s is null)
-                throw new ArgumentException("Bingham requires YieldStress and PlasticViscosity.");
-            if (i.BG_YieldStress_Pa < 0 || i.BG_PlasticVisc_Pa_s <= 0) throw new ArgumentException("Check Bingham inputs.");
+            double tau600 = th600 * PaPerLbPer100ft2; // Pa
+            double tau300 = th300 * PaPerLbPer100ft2; // Pa
+            double n = Math.Log(tau600 / Math.Max(tau300, 1e-12)) / Math.Log(g600 / g300);
+            double K = tau300 / Math.Pow(g300, n);
+            return (K, n);
         }
-    }
 
-    private static (double dPperM, double Re_g, bool laminar) PL_LaminarGradient(
-        double rho, double K, double n, double Va, double Dh)
-    {
-        // Generalized Reynolds (Metzner–Reed)
-        // Re_g = ρ * V^(2-n) * D_h^n / ( K * 8^(n-1) )
-        double Re_g = rho * Math.Pow(Va, 2.0 - n) * Math.Pow(Dh, n) / (K * Math.Pow(8.0, n - 1.0));
+        // Fann → Bingham (SI)
+        private static (double tauY_Pa, double mu_p_Pa_s) Bingham_From600_300(double th600, double th300)
+        {
+            double PV_mPa_s = Math.Max(th600 - th300, 0.0); // mPa·s (≡ cP)
+            double YP_lb100 = Math.Max(2.0 * th300 - th600, 0.0);
+            double mu_p = Math.Max(PV_mPa_s, 0.0) * 1e-3;  // Pa·s
+            double tauY  = YP_lb100 * PaPerLbPer100ft2;    // Pa
+            mu_p = Math.Max(mu_p, 1e-6);
+            return (tauY, mu_p);
+        }
 
-        bool laminar = Re_g < 2100.0; // criterion for PL laminar (typical field threshold)
-        // Friction factor laminar: f = 16 / Re_g
-        double f = 16.0 / Math.Max(Re_g, 1.0); // avoid div by 0
+        // Low-shear-matched PL fit around γ_op
+        private static (double K, double n) PL_FitFromBinghamAtShearBand(double tauY, double mu_p, double gammaOp)
+        {
+            double g1 = Math.Max(0.5 * gammaOp, 1e-3);
+            double g2 = 2.0 * g1;
 
-        // ΔP/L = 2 f ρ V^2 / D_h
-        double dPperM = 2.0 * f * rho * Va * Va / Math.Max(Dh, 1e-6);
+            double tau1 = tauY + mu_p * g1; // Pa
+            double tau2 = tauY + mu_p * g2; // Pa
 
-        return (dPperM, Re_g, laminar);
-    }
+            double n = Math.Log(tau2 / tau1) / Math.Log(g2 / g1);
+            double K = tau1 / Math.Pow(g1, n); // Pa·s^n
+            return (K, n);
+        }
 
-    // Convert Bingham to a local equivalent Power-Law at an effective shear rate band
-    private static (double K, double n) ToEquivalentPL(SwabInputService i, IGeometryService geom)
-    {
-        // Use geometry at mid-depth to estimate a representative shear rate
-        double mdMid = 0.5 * (i.StartMD_m + i.EndMD_m);
-        double Do = Math.Max(geom.PipeOD_m(mdMid), 1e-6);
-        double Dhole = Math.Max(geom.HoleOD_m(mdMid), Do + 1e-6);
-        double Dh = Dhole - Do;
+        // Power-Law laminar (Metzner–Reed Re_g for regime flag)
+// Power-Law laminar using Mooney–Rabinowitsch (pipe-analog with hydraulic diameter)
+        private static (double dPperM, double Re_g, bool laminar) PL_LaminarGradient(
+            double rho, double K, double n, double Va, double Dh)
+        {
+            Dh = Math.Max(Dh, 1e-6);
+            Va = Math.Max(Va, 1e-12);
 
-        double ApipeOD = Math.PI * Do * Do / 4.0;
-        double Aann    = Math.PI * (Dhole * Dhole - Do * Do) / 4.0;
-        double Va = i.HoistSpeed_mps * (ApipeOD / Aann) * i.EccentricityFactor;
+            // Wall shear rate (Mooney–Rabinowitsch)
+            double gamma_w = ((3.0 * n + 1.0) / (4.0 * n)) * (8.0 * Va / Dh);
 
-        // Effective shear rate (pipe analog)
-        double gamma = 8.0 * Va / Math.Max(Dh, 1e-6);
+            // Wall shear stress
+            double tau_w = K * Math.Pow(gamma_w, n);
 
-        double tauY = i.BG_YieldStress_Pa!.Value;
-        double mu_p = i.BG_PlasticVisc_Pa_s!.Value;
+            // Pressure gradient
+            double dPperM = 4.0 * tau_w / Dh; // Pa/m
 
-        // Effective viscosity at this gamma
-        double mu_eff = (tauY / Math.Max(gamma, 1e-6)) + mu_p;
+            // Metzner–Reed generalized Reynolds for telemetry / regime flag
+            double Re_g = rho * Math.Pow(Va, 2.0 - n) * Math.Pow(Dh, n) / (K * Math.Pow(8.0, n - 1.0));
+            bool laminar = Re_g < 2100.0;
 
-        // Map to PL with n=1, K=mu_eff (Newtonian-equivalent at this band)
-        return (K: mu_eff, n: 1.0);
+            return (dPperM, Re_g, laminar);
+        }
+
+        // Bingham laminar: solve Buckingham–Reiner (pipe-analog with Dh) for G = ΔP/L
+        private static (double dPperM, double ReB, bool laminar) Bingham_Laminar_BR_Solve(
+            double rho, double tauY, double mu_p, double Va, double Dh)
+        {
+            Dh = Math.Max(Dh, 1e-6);
+            Va = Math.Max(Va, 1e-12);
+            mu_p = Math.Max(mu_p, 1e-12);
+
+            double R = 0.5 * Dh;
+
+            double Vcalc(double G)
+            {
+                double tau_w = 0.5 * G * R; // Pa
+                double lambda = Math.Min(tauY / Math.Max(tau_w, 1e-12), 0.999999); // 0 ≤ λ < 1
+                double bracket = 1.0 - (4.0 / 3.0) * lambda + (1.0 / 3.0) * Math.Pow(lambda, 4.0);
+                return (R * R / (8.0 * mu_p)) * G * bracket;
+            }
+
+            // bracket around yield → Newtonian → grow until Vcalc >= Va
+            double Gmin = (2.0 * tauY / Math.Max(R, 1e-12)) * 1.0001; // just above yield
+            double Gnewt = 8.0 * mu_p * Va / (R * R);                  // τy=0 estimate
+            double Gmax = Math.Max(Gnewt * 10.0, Gmin * 1.1);
+
+            double fmin = Vcalc(Gmin) - Va;
+            double fmax = Vcalc(Gmax) - Va;
+            int grow = 0;
+            while (fmax < 0.0 && grow++ < 40)
+            {
+                Gmax *= 2.0;
+                fmax = Vcalc(Gmax) - Va;
+            }
+            if (fmax < 0.0)
+            {
+                double ReBfail = rho * Va * Dh / mu_p;
+                return (Gmin, ReBfail, ReBfail < 2100.0);
+            }
+
+            // bisection
+            double a = Gmin, b = Gmax, fa = fmin, fb = fmax;
+            for (int it = 0; it < 60; it++)
+            {
+                double c = 0.5 * (a + b);
+                double fc = Vcalc(c) - Va;
+                if (Math.Abs(fc) < 1e-9 * Va || (b - a) < 1e-9 * Math.Max(1.0, c))
+                {
+                    double ReB = rho * Va * Dh / mu_p;
+                    return (c, ReB, ReB < 2100.0);
+                }
+                if (fa * fc <= 0.0) { b = c; fb = fc; } else { a = c; fa = fc; }
+            }
+
+            // fallback midpoint
+            {
+                double c = 0.5 * (a + b);
+                double ReB = rho * Va * Dh / mu_p;
+                return (c, ReB, ReB < 2100.0);
+            }
+        }
     }
 }

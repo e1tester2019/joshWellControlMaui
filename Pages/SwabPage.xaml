@@ -4,7 +4,15 @@
     x:Name="RootPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:models="clr-namespace:JoshWellControl.Models"
+    xmlns:converters="clr-namespace:JoshWellControl.Converters"
     Title="Swab">
+
+    <ContentPage.Resources>
+        <ResourceDictionary>
+            <converters:EnumEqualsConverter x:Key="EnumEqualsConverter"/>
+        </ResourceDictionary>
+    </ContentPage.Resources>
 
     <ContentPage.ToolbarItems>
         <ToolbarItem Text="Estimate" Priority="0" Order="Primary"
@@ -21,91 +29,118 @@
                 <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
                     <Label Grid.ColumnSpan="3" Text="General" FontAttributes="Bold" FontSize="18" />
 
-                    <Label Grid.Row="1" Text="Mud density (kg/m3)" VerticalOptions="Center"/>
+                    <Label Grid.Row="1" Text="Mud density (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding MudDensity_kgpm3, Mode=TwoWay, StringFormat='{}{0:F0}'}" />
+                           Text="{Binding MudDensity_kgpm3, Mode=TwoWay}" />
 
-                    <Label Grid.Row="2" Text="Hoist speed (m/s)" VerticalOptions="Center"/>
+                    <Label Grid.Row="2" Text="Hoist speed (m/min)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding HoistSpeed_mps, Mode=TwoWay, StringFormat='{}{0:F3}'}" />
+                           Text="{Binding HoistSpeed_mpermin, Mode=TwoWay}" />
 
                     <Label Grid.Row="1" Grid.Column="2" Text="Eccentricity factor" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="2" Keyboard="Numeric"
-                           Text="{Binding EccentricityFactor, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+                           Text="{Binding EccentricityFactor, Mode=TwoWay}" />
                 </Grid>
             </Frame>
 
             <!-- Depth range -->
             <Frame Padding="12" CornerRadius="12" HasShadow="False">
-                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8">
-                    <Label Grid.ColumnSpan="3" Text="Depth Range" FontAttributes="Bold" FontSize="18" />
+                <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                    <Label Grid.ColumnSpan="4" Text="Depth Range" FontAttributes="Bold" FontSize="18" />
 
                     <Label Grid.Row="1" Text="Start MD (m)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding StartMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+                           Text="{Binding StartMD_m, Mode=TwoWay}" />
 
                     <Label Grid.Row="1" Grid.Column="2" Text="End MD (m)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="1" Grid.Column="2" Keyboard="Numeric"
-                           Text="{Binding EndMD_m, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
+                    <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
+                           Text="{Binding EndMD_m, Mode=TwoWay}" />
                 </Grid>
             </Frame>
 
-            <!-- Model -->
+            <!-- Rheology -->
             <Frame Padding="12" CornerRadius="12" HasShadow="False">
-                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
-                    <Label Grid.ColumnSpan="3" Text="Rheology Model" FontAttributes="Bold" FontSize="18" />
+                <VerticalStackLayout Spacing="12">
 
-                    <Picker Grid.Row="1" Grid.ColumnSpan="2"
-                            Title="Select model"
-                            SelectedIndex="{Binding SelectedModelIndex}">
-                        <Picker.Items>
-                            <x:String>Power-Law</x:String>
-                            <x:String>Bingham</x:String>
-                        </Picker.Items>
-                    </Picker>
+                    <!-- Model selection -->
+                    <VerticalStackLayout Padding="4,0">
+                        <Label Text="Select model" FontAttributes="Bold" />
+                        <RadioButton Content="Power-Law"
+                                     GroupName="RheologyModel"
+                                     Value="{x:Static models:SwabModelType.PowerLawApprox}"
+                                     IsChecked="{Binding SelectedModel,
+                                         Converter={StaticResource EnumEqualsConverter},
+                                         ConverterParameter={x:Static models:SwabModelType.PowerLawApprox}}" />
 
-                    <!-- Power-Law params -->
-                    <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                        <RadioButton Content="Power-Law (low-shear matched)"
+                                     GroupName="RheologyModel"
+                                     Value="{x:Static models:SwabModelType.PowerLawLowShearMatched}"
+                                     IsChecked="{Binding SelectedModel,
+                                         Converter={StaticResource EnumEqualsConverter},
+                                         ConverterParameter={x:Static models:SwabModelType.PowerLawLowShearMatched}}" />
+
+                        <RadioButton Content="Bingham"
+                                     GroupName="RheologyModel"
+                                     Value="{x:Static models:SwabModelType.SimpleBingham}"
+                                     IsChecked="{Binding SelectedModel,
+                                         Converter={StaticResource EnumEqualsConverter},
+                                         ConverterParameter={x:Static models:SwabModelType.SimpleBingham}}" />
+                    </VerticalStackLayout>
+
+                    <!-- Preferred: Fann readings -->
+                    <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto, Auto" ColumnSpacing="12">
+                        <Label Grid.ColumnSpan="4" Text="Rheology (preferred): Fann 600/300" FontAttributes="Bold" />
+                        <Label Grid.Row="1" Text="θ600" />
+                        <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+                               Text="{Binding Theta600, Mode=TwoWay}" />
+                        <Label Grid.Row="1" Grid.Column="2" Text="θ300" />
+                        <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
+                               Text="{Binding Theta300, Mode=TwoWay}" />
+                    </Grid>
+
+                    <!-- Manual PL K,n (only when needed) -->
+                    <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12">
                         <Grid.Triggers>
-                            <DataTrigger TargetType="Grid" Binding="{Binding IsPowerLaw}" Value="False">
+                            <DataTrigger TargetType="Grid" Binding="{Binding ShowPLManual}" Value="False">
                                 <Setter Property="IsVisible" Value="False" />
                             </DataTrigger>
                         </Grid.Triggers>
 
-                        <Label Text="K (Pa*s^n)" VerticalOptions="Center"/>
+                        <Label Text="K (Pa·s^n)" />
                         <Entry Grid.Column="1" Keyboard="Numeric"
-                               Text="{Binding PL_K_Pa_s_n, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
-                        <Label Grid.Column="2" Text="n" VerticalOptions="Center"/>
-                        <Entry Grid.Column="2" Keyboard="Numeric"
-                               Text="{Binding PL_n, Mode=TwoWay, StringFormat='{}{0:F3}'}" />
+                               Text="{Binding PL_K_Pa_s_n, Mode=TwoWay}" />
+                        <Label Grid.Column="2" Text="n" />
+                        <Entry Grid.Column="3" Keyboard="Numeric"
+                               Text="{Binding PL_n, Mode=TwoWay}" />
                     </Grid>
 
-                    <!-- Bingham params -->
-                    <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                    <!-- Manual Bingham YP/PV (only when needed) -->
+                    <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12">
                         <Grid.Triggers>
-                            <DataTrigger TargetType="Grid" Binding="{Binding IsBingham}" Value="False">
+                            <DataTrigger TargetType="Grid" Binding="{Binding ShowBinghamManual}" Value="False">
                                 <Setter Property="IsVisible" Value="False" />
                             </DataTrigger>
                         </Grid.Triggers>
 
-                        <Label Text="Yield tau0 (Pa)" VerticalOptions="Center"/>
+                        <Label Text="Yield Point (Pa)" />
                         <Entry Grid.Column="1" Keyboard="Numeric"
-                               Text="{Binding BG_YieldStress_Pa, Mode=TwoWay, StringFormat='{}{0:F1}'}" />
-                        <Label Grid.Column="2" Text="Plastic mu (Pa*s)" VerticalOptions="Center"/>
-                        <Entry Grid.Column="2" Keyboard="Numeric"
-                               Text="{Binding BG_PlasticVisc_Pa_s, Mode=TwoWay, StringFormat='{}{0:F3}'}" />
+                               Text="{Binding BG_YieldStress_Pa, Mode=TwoWay}" />
+
+                        <Label Grid.Column="2" Text="Plastic Viscosity (mPa·s)" />
+                        <Entry Grid.Column="3" Keyboard="Numeric"
+                               Text="{Binding BG_PlasticVisc_mPa_s, Mode=TwoWay}" />
                     </Grid>
-                </Grid>
+
+                </VerticalStackLayout>
             </Frame>
 
             <!-- Safety -->
             <Frame Padding="12" CornerRadius="12" HasShadow="False">
                 <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="8">
                     <Label Grid.ColumnSpan="3" Text="Safety" FontAttributes="Bold" FontSize="18" />
-
-                    <Label Grid.Row="1" Text="SABP safety factor" VerticalOptions="Center"/>
+                    <Label Grid.Row="1" Text="SABP safety factor" />
                     <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding SabpSafetyFactor, Mode=TwoWay, StringFormat='{}{0:F2}'}" />
+                           Text="{Binding SabpSafetyFactor, Mode=TwoWay}" />
                 </Grid>
             </Frame>
 
@@ -119,13 +154,6 @@
                            FontAttributes="Bold" />
                 </Grid>
             </Frame>
-
-            <!-- Actions -->
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-                <Label Text="Tip: set model &amp; properties, then Estimate." Opacity="0.6"/>
-                <Button Grid.Column="1" Text="Estimate" Command="{Binding EstimateCommand}" />
-                <Button Grid.Column="2" Text="Defaults" Command="{Binding DefaultsCommand}" />
-            </Grid>
 
         </VerticalStackLayout>
     </ScrollView>

@@ -25,4 +25,9 @@ public sealed class SwabInput
 
 	// SABP guidance
 	public double SabpSafetyFactor { get; set; } = 1.15;
+	
+	public double? Theta600 {get; set;}
+	public double? Theta300 {get; set;}
+	
+	
 }
