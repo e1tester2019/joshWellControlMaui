@@ -49,9 +49,9 @@
 				<Label Grid.Column="1" Text="Bit TVD (m)" FontAttributes="Bold" />
 				<Label Grid.Column="2" Text="ESD @ Bit" FontAttributes="Bold" />
 				<Label Grid.Column="3" Text="ESD @ TD" FontAttributes="Bold" />
-				<Label Grid.Column="4" Text="ESD @ TD" FontAttributes="Bold" />
-				<Label Grid.Column="5" Text="SABP (kPa)" FontAttributes="Bold" />
-				<Label Grid.Column="6" Text="DABP (kPa)" FontAttributes="Bold" />
+				<Label Grid.Column="4" Text="SABP (kPa)" FontAttributes="Bold" />
+				<Label Grid.Column="5" Text="DABP (kPa)" FontAttributes="Bold" />
+				<Label Grid.Column="6" Text="Swab (kPa)" FontAttributes="Bold" />
 				<Label Grid.Column="7" Text="Backfill Left (m³)" FontAttributes="Bold" />
 				<Label Grid.Column="8" Text="Show Details" FontAttributes="Bold" />
 			</Grid>
