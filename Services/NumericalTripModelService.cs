@@ -790,19 +790,10 @@ namespace JoshWellControl.Services
 				double esdShoe = -1;
 				
 				// inside while-loop in NumericalTripModelService.Run, after ESDs and sabp_kPa computed
-				double swab_kPa = EstimateSwabDropToBit_kPa(
-					annulus: annulusStack,
-					bitMD: bitMD,
-					tvdOfMd: tvdOfMd,
-					geom: _geom, // the geometry service passed into Run
-					tripSpeed_mps: input.SwabSettings.TripSpeed_mps,
-					pv_Pa_s:       input.SwabSettings.PlasticVisc_Pa_s,
-					yp_Pa:         input.SwabSettings.YieldStress_Pa,
-					eccFactor:     input.SwabSettings.ToolJointOD_mm);
+				var swab_kPa = 0.0;
 
 				// “Dynamic” choke you’d need to maintain same bottomhole pressure
 				double sabpDyn_kPa = Math.Max(0.0, sabp_kPa + swab_kPa);
-				
 				
 				esdBit = esdBit > 0 ? esdBit : 0;
 				
@@ -1094,57 +1085,6 @@ namespace JoshWellControl.Services
 				: (rhoKill * vKill + rhoBase * (vNeed - vKill)) / vNeed; // blended if you switch mid-step
 		}
 		
-		// inside NumericalTripModelService (private helper)
-		/// <summary>
-		///	estimate ECD simple
-		/// </summary>
-		/// <param name="annulus"></param>
-		/// <param name="bitMD"></param>
-		/// <param name="tvdOfMd"></param>
-		/// <param name="geom"></param>
-		/// <param name="tripSpeed_mps"></param>
-		/// <param name="pv_Pa_s"></param>
-		/// <param name="yp_Pa"></param>
-		/// <param name="eccFactor"></param>
-		/// <returns></returns>
-		private static double EstimateSwabDropToBit_kPa(
-			Stack annulus,
-			double bitMD,
-			Func<double,double> tvdOfMd,
-			IGeometryService geom,
-			double tripSpeed_mps,
-			double pv_Pa_s,
-			double yp_Pa,
-			double eccFactor)
-		{
-			// Sum ΔP along [0..bitMD], sliced by current annulus layers.
-			double total_kPa = 0.0;
-			foreach (var L in annulus.DebugLayers)
-			{
-				double a = Math.Max(0.0, L.TopMD);
-				double b = Math.Min(bitMD, L.BottomMD);
-				if (b <= a + 1e-9) continue;
 
-				// Use MD-midpoint to pick Dh
-				double mdMid = 0.5 * (a + b);
-				double Dh = geom.HydraulicDiameter_m(mdMid);
-				if (Dh <= 1e-6) continue;
-
-				// Use TVD span for hydrostatic-equivalent length; swab is a viscous drop in *length*,
-				// TVD vs MD choice depends on how you anchor friction — using MD length is fine too.
-				// We'll use MD length here (conservative), you may switch to TVD if preferred.
-				double Lm = (b - a);
-
-				// Very simple laminar Bingham “pipe moving in stagnant annulus” proxy:
-				// ΔP/L ≈ 4 * [ τ_y / Dh + (μ * V) / (Dh^2) ]   (units: Pa/m)
-				// Then multiply an eccentricity factor >= 1.0
-				double dP_per_m_Pa = 4.0 * (yp_Pa / Dh + (pv_Pa_s * tripSpeed_mps * 60) / (Dh * Dh));
-				dP_per_m_Pa *= Math.Max(1.0, eccFactor);
-
-				double dP_seg_kPa = (dP_per_m_Pa * Lm) / 1000.0;
-				total_kPa += dP_seg_kPa;
-			}
-			return total_kPa;
-		}
 	}
 }
