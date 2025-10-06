@@ -32,7 +32,6 @@
             <Frame Padding="12" CornerRadius="12" HasShadow="False">
 	            <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
                     <Label Grid.ColumnSpan="3" Text="Base Mud / Global" FontAttributes="Bold" FontSize="18" />
-
                     <Label Grid.Row="1" Text="Active Mud Density (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
                            Text="{Binding BaseMudDensity_kgpm3, Mode=TwoWay}" />
@@ -53,41 +52,36 @@
             <Frame Padding="12" CornerRadius="12" HasShadow="False">
                 <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
                     <Label Grid.ColumnSpan="3" Text="Slug" FontAttributes="Bold" FontSize="18" />
-                    
                     <Label Grid.Row="1" Grid.Column="0" Text="Place at MD (m)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
                            Text="{Binding SlugPlaceAtMD_m, Mode=TwoWay}" />
                     <Label Grid.Row="1" Grid.Column="2" Text="Place at TVD (m)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
                            Text="{Binding SlugPlaceAtTVD_m, Mode=TwoWay}" />
-
                     <Label Grid.Row="2" Text="Density (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
                            Text="{Binding SlugDensity_kgpm3, Mode=TwoWay}" />
                     <Label Grid.Row="2" Grid.Column="2" Text="Total Volume (m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="3" Keyboard="Numeric"
                            Text="{Binding SlugVolume_m3, Mode=TwoWay}" />
-                    
                     <Label Grid.Row="3" Text="Kill Well Pressure (kPa)" VerticalOptions="Center"/>
                     <Entry Grid.Row="3" Grid.Column="1" Keyboard="Numeric"
                            Text="{Binding KillWellPressure_kPa, StringFormat='{}{0:F2}'}" />
                     <Label Grid.Row="3" Grid.Column="2" Text="Remaining Annular Pressure (kPa)" VerticalOptions="Center"/>
                     <Entry Grid.Row="3" Grid.Column="3" Keyboard="Numeric"
                            Text="{Binding KillAnnularPressure_kPa, Mode=TwoWay}" />
-                    
                     <Label Grid.Row="4" Text="Kill Pipe Pressure (kPa)" VerticalOptions="Center"/>
                     <Entry Grid.Row="4" Grid.Column="1" Keyboard="Numeric"
                            Text="{Binding KillPipePressure_kPa, StringFormat='{}{0:F2}'}" />
                     <Label Grid.Row="4" Grid.Column="2" Text="Kill Annular Pressure (kPa)" VerticalOptions="Center"/>
                     <Entry Grid.Row="4" Grid.Column="3" Keyboard="Numeric"
                            Text="{Binding KillAnnularPressure_kPa, Mode=TwoWay}" />
-                    
                 </Grid>
             </Frame>
 
             <!-- Backfill -->
             <Frame Padding="12" CornerRadius="12" HasShadow="False">
-                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
                     <Label Grid.ColumnSpan="3" Text="Backfill" FontAttributes="Bold" FontSize="18" />
 
                     <Label Grid.Row="1" Text="Displacement Volume (m³)" VerticalOptions="Center"/>
@@ -99,9 +93,18 @@
                            Text="{Binding BackfillDensity_kgpm3, Mode=TwoWay}" />
 
                     <HorizontalStackLayout Grid.Row="1" Grid.Column="2" Spacing="8">
-                        <Label Text="Switch to base after fixed" VerticalOptions="Center"/>
+                        <Label Text="Switch to Base Mud After Fixed?" VerticalOptions="Center"/>
                         <Switch IsToggled="{Binding SwitchToBaseAfterFixed, Mode=TwoWay}" />
                     </HorizontalStackLayout>
+                    
+                    <HorizontalStackLayout Grid.Row="2" Grid.Column="2" Spacing="8">
+                           <Label Text="Use Predicted Pill Drop?" VerticalOptions="Center"/>
+                           <Switch IsToggled="{Binding UsePredictedPillDrop, Mode=TwoWay}" />
+                    </HorizontalStackLayout>
+                    
+                    <Label Grid.Row="3" Grid.Column="1" Text="Pit Gain from Slug (m³)" VerticalOptions="Center" IsVisible="{Binding ShowPillDropOverrideVolume}"/>
+                    <Entry Grid.Row="3" Grid.Column="2" Keyboard="Numeric" IsVisible="{Binding ShowPillDropOverrideVolume}"
+                           Text="{Binding UserPitGainFromSlug, Mode=TwoWay}" />
                 </Grid>
             </Frame>
 
@@ -131,9 +134,6 @@
             <!-- Status + actions -->
             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
                 <Label Text="{Binding Status}" Opacity="0.7" />
-                <Button Grid.Column="1" Text="Apply" Command="{Binding ApplyCommand}" />
-                <Button Grid.Column="2" Text="Use Current Depths"
-                        Command="{Binding UseCurrentDepthsCommand}" />
             </Grid>
 
         </VerticalStackLayout>

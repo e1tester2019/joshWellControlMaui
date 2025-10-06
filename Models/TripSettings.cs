@@ -13,4 +13,6 @@ public sealed partial class TripSettings : ObservableObject
 	[ObservableProperty] private double crackFloatsPressure_kPa;
 	[ObservableProperty] private double porePressurePlusOverKill_kgpm3;
 	[ObservableProperty] private bool holdSABPConstant = true;
+	[ObservableProperty] private bool usePredictedPillDrop = true;
+	[ObservableProperty] private double userPitGainFromSlug = 0.0;
 }

@@ -21,6 +21,10 @@ public sealed class TripStepRowVM : INotifyPropertyChanged
 	public double SABP_kPa               => Model.SABP_kPa;
 	public double SlugBottomMD_m         => Model.SlugBottomMD_m;
 	public double BackfillRemaining_m3   => Model.BackfillRemaining_m3;
+	
+	public double SwabDropToBit_kPa => Model.SwabDropToBit_kPa;
+	public double SABP_Dynamic_kPa => Model.SABP_Dynamic_kPa;
+	
 
 	public IReadOnlyList<DebugKV> Details => Model.Details ?? [];
 	public IReadOnlyList<LayerRow> Layers => Model.Layers ?? [];

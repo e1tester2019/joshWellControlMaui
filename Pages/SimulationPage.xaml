@@ -7,6 +7,7 @@
 	xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
 	xmlns:viewModel="clr-namespace:JoshWellControl.ViewModels"
 	xmlns:converters="clr-namespace:JoshWellControl.Converters"
+	xmlns:models="clr-namespace:JoshWellControl.Models"
 	Title="Simulation">
 
 	<ContentPage.Resources>
@@ -66,8 +67,10 @@
 						<Label Grid.Column="2" Text="{Binding ESDatBit_kgpm3, StringFormat='{}{0:F0} kg/m³'}" />
 						<Label Grid.Column="3" Text="{Binding ESDatBottom_kgpm3, StringFormat='{}{0:F0} kg/m³'}" />
 						<Label Grid.Column="4" Text="{Binding SABP_kPa, StringFormat='{}{0:F0}'}" />
-						<Label Grid.Column="5" Text="{Binding SABP_Dynamic_kPa, StringFormat='{}{0:F0} kg/m³'}" />
-						<Label Grid.Column="6" Text="{Binding SwabDropToBit_kPa, StringFormat='{}{0:F1}'}" />
+						<Label Grid.Column="5"
+						       Text="{Binding SABP_Dynamic_kPa, StringFormat='{}{0:F0}', TargetNullValue='—', FallbackValue='—'}" />
+						<Label Grid.Column="6"
+						       Text="{Binding SwabDropToBit_kPa, StringFormat='{}{0:F0}', TargetNullValue='—', FallbackValue='—'}" />
 						<Label Grid.Column="7" Text="{Binding BackfillRemaining_m3, StringFormat='{}{0:F2}'}" />
 
 						<!-- Toggle -->

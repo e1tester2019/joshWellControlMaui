@@ -36,8 +36,18 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 	[ObservableProperty] private double initialSABP_kPa = 300;
 
 	[ObservableProperty] private string status = "Edit values, then Apply.";
+
+	[ObservableProperty] private bool usePredictedPillDrop = true;
+	[ObservableProperty] private double userPitGainFromSlug = 0.0;
+	
+	[ObservableProperty] private bool showPillDropOverrideVolume = false;
 	
 	private readonly TrajectoryService _trajectoryService;
+
+	partial void OnUsePredictedPillDropChanged(bool value)
+	{
+		ShowPillDropOverrideVolume = !value;
+	}
 
 	partial void OnSlugPlaceAtMD_mChanged(double value)
 	{
@@ -105,6 +115,8 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 		EndMD_m = State.Settings.EndMD_m;
 		Step_m = State.Settings.Step_m;
 		InitialSABP_kPa = State.Settings.InitialSABP_kPa;
+		UsePredictedPillDrop = State.Settings.UsePredictedPillDrop;
+		UserPitGainFromSlug = State.Settings.UserPitGainFromSlug;
 	}
 
 	public override void FlushToState()
@@ -130,6 +142,8 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 		}
 		State.Backfill.BackfillDensity_kgpm3 = BackfillDensity_kgpm3;
 		State.Backfill.SwitchToBaseAfterFixed = SwitchToBaseAfterFixed;
+		State.Settings.UsePredictedPillDrop = UsePredictedPillDrop;
+		State.Settings.UserPitGainFromSlug = UserPitGainFromSlug;
 
 		State.Settings.StartMD_m = StartMD_m;
 		State.Settings.EndMD_m = EndMD_m;

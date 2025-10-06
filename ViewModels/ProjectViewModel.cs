@@ -81,7 +81,7 @@ public sealed class ProjectViewModel : StateBackedViewModel
 		State.Backfill.BackfillDensity_kgpm3 = rhoKill;
 		State.Slug.Density_kgpm3 = rhoKill + slugOverbalance;
 
-		if (!State.Backfill.SwitchToBaseAfterFixed)
+		if (!State.Backfill.SwitchToBaseAfterFixed  || !State.Settings.UsePredictedPillDrop)
 		{
 			var rKill = FindBackfillKillDensityByBisection(
             	numericalTripModelService,
@@ -208,7 +208,9 @@ public sealed class ProjectViewModel : StateBackedViewModel
 
 				// If your model supports it and you want *diagnostic* raw SABP,
 				// keep applied SABP clamped, but solver reads SABP_kPa_Raw from the step.
-				HoldSABPOpen = true
+				HoldSABPOpen = true,
+				SkipSlugEqualizationInSimulation = !State.Settings.UsePredictedPillDrop,
+				MeasuredPitGainAtStart_m3 = State.Settings.UserPitGainFromSlug
 			};
 
 			var steps = engine.Run(input, geom);
@@ -343,7 +345,9 @@ public sealed class ProjectViewModel : StateBackedViewModel
 				CrackFloatPressure_kPa = crack,
 
 				PipeDisplacement_m3 = (from, to) => PipeDispFromSections(State.DrillString, from, to),
-				HoldSABPOpen = true
+				HoldSABPOpen = true,
+				SkipSlugEqualizationInSimulation = !State.Settings.UsePredictedPillDrop,
+				MeasuredPitGainAtStart_m3 = State.Settings.UserPitGainFromSlug,
 			}, geom);
 
 			double finalSabp = (res.Count > 0) ? res[^1].SABP_kPa : double.NaN;

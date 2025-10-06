@@ -79,8 +79,9 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 			TargetESDAtBit_kgpm3 = State.Settings.PorePressurePlusOverKill_kgpm3,
 			InitialSABP_kPa = State.Settings.InitialSABP_kPa,
 			PipeDisplacement_m3 = (from, to) => PipeDispFromSections(State.DrillString, from, to),
-			CrackFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa
-
+			CrackFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa,
+			SkipSlugEqualizationInSimulation = !State.Settings.UsePredictedPillDrop,
+			MeasuredPitGainAtStart_m3 = State.Settings.UserPitGainFromSlug
 		}, geom);
 		
 		Steps = new ObservableCollection<TripStep>(results);

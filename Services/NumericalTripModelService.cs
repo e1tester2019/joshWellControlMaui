@@ -92,6 +92,32 @@ namespace JoshWellControl.Services
 			public bool HoldSABPOpen { get; init; } = false; // NEW: keep SABP at 0 during the run
 			
 			public SwabSettings SwabSettings { get; init; } = new SwabSettings();
+
+			// NEW: Slug equalization/pit-gain simulation options
+			public bool SkipSlugEqualizationInSimulation { get; init; } = false;   // when true, do NOT auto-equalize in Run()
+			public double? MeasuredPitGainAtStart_m3 { get; init; }               // optional: apply measured pit gain before the run
+		}
+
+		// -------- Helper methods for pit gain prediction and measured pit gain application --------
+		/// <summary>
+		/// Predict pit gain (m3) for equalization across bit, without mutating stacks.
+		/// </summary>
+		public double PredictPitGain_m3_ForEqualization(Stack stringStack, Stack annulusStack, double sabp_kPa, double bitMD, double slugVolume_m3)
+		{
+			double Pstr = stringStack.PressureAtBit_kPa(0.0, bitMD);
+			double Pann = annulusStack.PressureAtBit_k_pa_safe(sabp_kPa: sabp_kPa, bitMD: bitMD);
+			if (Pann <= EPS) return 0.0;
+			double vol = (Pstr / Pann - 1.0) * Math.Max(0.0, slugVolume_m3);
+			return Math.Max(0.0, vol);
+		}
+
+		/// <summary>
+		/// Apply a measured pit gain to the STRING only (annulus unchanged).
+		/// </summary>
+		public void ApplyMeasuredEqualizationPitGain_StringOnly(Stack stringStack, double bitMD, double measuredPitGain_m3, double slugRho_kgpm3, double baseRho_kgpm3, IGeometryService geom)
+		{
+			if (measuredPitGain_m3 <= EPS) return;
+			RestructureStringForPitGain_StringOnly(stringStack, bitMD, measuredPitGain_m3, slugRho_kgpm3, baseRho_kgpm3, geom);
 		}
 
 		// -------- Internal model --------
@@ -617,6 +643,10 @@ namespace JoshWellControl.Services
 		// -------- Core Run --------
 		public List<TripStep> Run(TripInput input, IGeometryService _geom)
 		{
+
+			ProjectState projectState = Application.Current.MainPage.Handler.MauiContext.Services.GetService<ProjectState>();
+			var _swab = new SwabEstimatorService();
+			
 			var tvdOfMd = input.TvdOfMd;
 
 			double bitMD = input.StartBitMD_m;
@@ -636,8 +666,24 @@ namespace JoshWellControl.Services
 				StackOps.PaintInterval(stringStack, 0.0, Math.Min(bitMD, input.SlugPlaceAtMD_m),
 					input.SlugDensity_kgpm3);
 
-			// One-time equalization to create pit gain & re-stripe the string (air/slug/base)
-			EqualizeAcrossBit_Once(stringStack, annulusStack, ref sabp_kPa, bitMD, input.SlugTotalVolume_m3, _geom);
+			// One-time equalization:
+			// - If SkipSlugEqualizationInSimulation == false (default), behave as before.
+			// - If true and MeasuredPitGainAtStart_m3 is provided, apply the measured value to the STRING only (annulus unchanged).
+			if (!input.SkipSlugEqualizationInSimulation)
+			{
+				EqualizeAcrossBit_Once(stringStack, annulusStack, ref sabp_kPa, bitMD, input.SlugTotalVolume_m3, _geom);
+			}
+			else if (input.MeasuredPitGainAtStart_m3.HasValue && input.MeasuredPitGainAtStart_m3.Value > EPS)
+			{
+				ApplyMeasuredEqualizationPitGain_StringOnly(
+					stringStack,
+					bitMD,
+					input.MeasuredPitGainAtStart_m3.Value,
+					slugRho_kgpm3: input.SlugDensity_kgpm3,
+					baseRho_kgpm3: input.BaseMudDensity_kgpm3,
+					geom: _geom);
+			}
+			// else: keep slug exactly where it was placed; no auto equalization.
 			
 			// Track slug for UI/debug (optional)
 			var slug0 = FindSlugSpan(stringStack.DebugLayers, input.SlugDensity_kgpm3);
@@ -773,6 +819,8 @@ namespace JoshWellControl.Services
 				var totalsAnnulus = Sum(annulusRows);
 				var totalsString = Sum(stringRows);
 				double sabp_kpa_raw = 0;
+				double swab_kPa = 0;
+				double sabpDyn_kPa = 0;
 
 				if (input.HoldSABPOpen)
 				{
@@ -782,18 +830,47 @@ namespace JoshWellControl.Services
 				else
 				{
 					sabp_kPa = Math.Max(0, targetP_TD_kPa - totalsPocket.DeltaP_kPa - totalsAnnulus.DeltaP_kPa);
+					// inside while-loop in NumericalTripModelService.Run, after ESDs and sabp_kPa computed
+				
+					var l = new List<JoshWellControl.Services.Layer>();
+					foreach (var dl in annulusStack.DebugLayers)
+					{
+						l.Add(new JoshWellControl.Services.Layer
+						{
+							Rho_kgpm3   = dl.Rho,
+							TopMD_m     = dl.TopMD,
+							BottomMD_m  = dl.BottomMD
+						});
+					}
+
+					if (l.Count > 0)
+					{ 
+						// Use Power-Law with the same 600/300 for all layers
+						double theta600 = 84;
+						double theta300 = 48;
+
+						var est = _swab.EstimateFromLayers_PowerLaw(
+							l,
+							theta600, theta300,
+							hoistSpeed_mpermin: 10,  // your sim speed in m/s? convert
+							eccentricityFactor: 1,
+							step_m: 5,
+							geom: _geom,
+							traj: null,          // or pass a sampler if you want TVD in the profile
+							sabpSafety: 1.1
+						);
+						swab_kPa = Math.Max(0.0, est.RecommendedSABP_kPa);
+					}
+					
+					// “Dynamic” choke you’d need to maintain same bottomhole pressure
+					sabpDyn_kPa = Math.Max(0.0, sabp_kPa + swab_kPa);
+					
 				}
 				
 				double bitTvd = tvdOfMd(bitMD);
 				double esdTD  = (totalsPocket.DeltaP_kPa + totalsAnnulus.DeltaP_kPa + sabp_kPa) / 0.00981 / tdTvd;
 				double esdBit = (totalsAnnulus.DeltaP_kPa + sabp_kPa) / bitTvd / 0.00981;
 				double esdShoe = -1;
-				
-				// inside while-loop in NumericalTripModelService.Run, after ESDs and sabp_kPa computed
-				var swab_kPa = 0.0;
-
-				// “Dynamic” choke you’d need to maintain same bottomhole pressure
-				double sabpDyn_kPa = Math.Max(0.0, sabp_kPa + swab_kPa);
 				
 				esdBit = esdBit > 0 ? esdBit : 0;
 				
@@ -849,6 +926,8 @@ namespace JoshWellControl.Services
 					TotalsPocket = totalsPocket,
 					TotalsAnnulus = totalsAnnulus,
 					TotalsString = totalsString,
+					SwabDropToBit_kPa = swab_kPa,
+					SABP_Dynamic_kPa = sabpDyn_kPa
 				};
 				results.Add(tripStep);
 			}
