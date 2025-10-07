@@ -106,6 +106,79 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 		DebugSteps = new ObservableCollection<TripStepRowVM>(vmList);
 		OnPropertyChanged(nameof(DebugSteps));
 	}
+
+	[RelayCommand(CanExecute = nameof(CanRun))]
+	private void RunSlugPulseSim()
+	{
+		
+		var surveys = State.Surveys;
+		_trajectory.SetSurveys(surveys);
+		var geom = new GeometryService(State.DrillString, State.Annulus); // fresh snapshot
+		
+		var startBit = State.Settings.StartMD_m;
+		var endBit = State.Settings.EndMD_m;
+		var tvdOfShoe =  _trajectory.TvdFromMd(1111);
+		var baseRho = State.Settings.BaseMudDensity_kgpm3;
+		var slugRho =  State.Slug.Density_kgpm3;
+		var slugTopMd = State.Slug.PlaceAtMD_m;
+		var slugVol = State.Slug.TotalVolume_m3;
+		var killRho = State.Backfill.BackfillDensity_kgpm3;
+		var fixedKillVol = State.Backfill.FixedVolume_m3;
+		var switchToBaseAfterFixed = State.Backfill.SwitchToBaseAfterFixed;
+		var targetEcd = State.Settings.PorePressurePlusOverKill_kgpm3;
+		var initialSabp = State.Settings.InitialSABP_kPa;
+		var step_m = State.Settings.Step_m;
+		
+		var crack_kPa = State.Settings.CrackFloatsPressure_kPa;
+		
+		var runner = new SlugPulseTripService();
+		var results = runner.Run(new SlugPulseTripService.Input {
+			TvdOfMd = md => _trajectory.TvdFromMd(md),
+			StartBitMD_m = startBit,
+			EndMD_m = endBit,
+			ShoeTvd_m = tvdOfShoe,
+			BaseMudDensity_kgpm3 = baseRho,
+			SlugDensity_kgpm3 = slugRho,
+			SlugPlaceAtMD_m = slugTopMd,
+			SlugTotalVolume_m3 = slugVol,
+			BackfillDensity_kgpm3 = killRho,
+			FixedBackfillVolume_m3 = fixedKillVol,
+			SwitchToBaseAfterFixed = switchToBaseAfterFixed,
+			TargetESDAtBit_kgpm3 = targetEcd,
+			InitialSABP_kPa = initialSabp,
+			Step_m = step_m,
+			HoistSpeed_m_per_min = 10,
+			CrackFloatPressure_kPa = crack_kPa,
+			ReseatFloatPressure_kPa = crack_kPa * 0.6,
+			BitFlowArea_m2 = 2.5e-4,
+			BitDischargeCoeff = 0.62,
+			MaxDumpFracPerStep = 0.5,
+			SkipSlugEqualizationInSimulation = false,
+			HoldSABPOpen = false,
+			UseSwabAssistOnCrack = true
+		}, geom);
+		
+		Steps = new ObservableCollection<TripStep>(results);
+		
+		// Build once, off-UI (or on UI, but in memory first)
+		var vmList = new List<TripStepRowVM>(results.Count);
+
+		for (int i = 0; i < results.Count; i++)
+		{
+			try
+			{
+				vmList.Add(new TripStepRowVM(results[i]));
+			}
+			catch (Exception ex)
+			{
+				System.Diagnostics.Debug.WriteLine($"VM build failed at index {i}: {ex}");
+				throw; // keep this during debugging so you see the real stack
+			}
+		}
+		
+		DebugSteps = new ObservableCollection<TripStepRowVM>(vmList);
+		OnPropertyChanged(nameof(DebugSteps));
+	}
 	
 	private static double PipeDispFromSections(
 		IReadOnlyList<JoshWellControl.Models.DrillStringSection> sections,
