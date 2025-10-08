@@ -311,6 +311,37 @@ namespace JoshWellControl.Services
 					else i++;
 				}
 			}
+			
+			// inside NumericalTripModelService.Stack (or the Stack in SlugPulseTripService)
+			public void AddAirFromSurface(double volume_m3, double bitMD, IGeometryService geom)
+			{
+				if (Side != Side.String) throw new InvalidOperationException("Air fill applies to STRING only.");
+				if (volume_m3 <= 1e-12) return;
+
+				// Convert volume to a string length at surface
+				double addLen = geom.LengthForStringVolume_m(0.0, volume_m3);
+				if (addLen <= 1e-12) return;
+
+				var Ls = _L;
+
+				// Ensure there's an air slice at MD=0
+				const double RhoAir_kgpm3 = 1.2;
+				if (Ls.Count == 0 || Math.Abs(Ls[0].TopMD) > 1e-9 || Math.Abs(Ls[0].Rho - RhoAir_kgpm3) > 1e-6)
+					Ls.Insert(0, new Layer { Rho = RhoAir_kgpm3, TopMD = 0.0, BottomMD = 0.0 });
+
+				// Grow the air slice by addLen
+				Ls[0].BottomMD += addLen;
+
+				// Push every other layer down by the same amount
+				for (int i = 1; i < Ls.Count; i++)
+				{
+					Ls[i].TopMD    += addLen;
+					Ls[i].BottomMD += addLen;
+				}
+
+				// Clamp to bit and fix contiguity
+				EnsureInvariants(bitMD);
+			}
 
 			private static (double PkPa, double covTvd) IntegrateAnnulusToTvd_kPa(
 				NumericalTripModelService.Stack ann,

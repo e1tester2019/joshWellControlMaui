@@ -905,6 +905,8 @@ namespace JoshWellControl.Services
 
             dumpLen_m  = take.len;
             dumpVol_m3 = take.vol;
+            
+            stringStack.AddAirFromSurface(dumpVol_m3, bitMD, geom);
 
             // Pulse pushes fluid up → reduce surface top-up requirement
             need_m3 -= take.vol;
