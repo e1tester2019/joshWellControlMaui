@@ -126,10 +126,70 @@ namespace JoshWellControl.Views
                 if (yBot <= yTop + 0.5f) continue;
 
                 c.FillColor = colorForRho(L.Rho_kgpm3, rhoMin, rhoMax);
-                c.StrokeColor = colorForRho(L.Rho_kgpm3, rhoMin, rhoMax);
-                c.StrokeSize = 0f;
                 c.FillRectangle(x, yTop, w, yBot - yTop);
             }
+        }
+
+        // Draw pocket as one vertical gradient rectangle using layer colors as stops
+        static void DrawPocketGradient(
+            ICanvas c,
+            float x,
+            float w,
+            IEnumerable<LayerRow> layers,
+            Func<double, float> yOf,
+            double bitTvd,
+            double tdTvd,
+            Func<double, double, double, Color> colorForRho,
+            double rhoMin,
+            double rhoMax)
+        {
+            // Normalize offsets within [bitTvd .. tdTvd]
+            double span = Math.Max(tdTvd - bitTvd, 1e-6);
+
+            // Build gradient stops at each layer boundary
+            var stops = new List<PaintGradientStop>();
+            foreach (var L in layers.OrderBy(l => l.TopTVD))
+            {
+                double top = Math.Max(L.TopTVD, bitTvd);
+                double bot = Math.Min(L.BottomTVD, tdTvd);
+                if (bot <= top) continue;
+
+                float offTop = (float)((top - bitTvd) / span);
+                float offBot = (float)((bot - bitTvd) / span);
+                var col = colorForRho(L.Rho_kgpm3, rhoMin, rhoMax);
+
+                // Add a stop at top and bottom (same color within layer)
+                stops.Add(new PaintGradientStop(offTop, col));
+                stops.Add(new PaintGradientStop(offBot, col));
+            }
+
+            if (stops.Count == 0)
+                return;
+
+            // Ensure sorted and de-duplicated (important for some renderers)
+            stops = stops
+                .OrderBy(s => s.Offset)
+                .GroupBy(s => Math.Round(s.Offset, 4))
+                .Select(g => g.First())
+                .ToList();
+
+            // Gradient is vertical within the destination rectangle (relative 0..1)
+            var paint = new LinearGradientPaint
+            {
+                StartPoint = new PointF(0, 0),
+                EndPoint   = new PointF(0, 1)
+            };
+            paint.GradientStops = stops.ToArray();
+
+            // Destination rectangle spans from bit line to TD
+            float yTop = yOf(bitTvd);
+            float yBot = yOf(tdTvd);
+            var dest = new RectF(x, yTop, w, Math.Max(0, yBot - yTop));
+
+            c.SaveState();
+            c.SetFillPaint(paint, dest);
+            c.FillRectangle(dest);
+            c.RestoreState();
         }
 
         // ---- internal state -------------------------------------------------
@@ -239,7 +299,8 @@ namespace JoshWellControl.Views
 
             if (pocketBelow.Any())
             {
-                DrawStackSegments(canvas, cols.AnnL, cols.FullWidth, pocketBelow, yOf, MudColor, _rhoMin, _rhoMax);
+                // Paint one gradient per annulus pane; no borders; uses pocket palette
+                DrawPocketGradient(canvas, cols.AnnL, cols.FullWidth, pocketBelow, yOf, step.BitTVD_m, tdTvd, MudColor, _rhoMin, _rhoMax);
             }
 
             // outlines drawn last so frames sit on top and string appears clipped at the bit.
