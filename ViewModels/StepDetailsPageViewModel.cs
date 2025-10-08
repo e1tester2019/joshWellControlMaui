@@ -4,6 +4,8 @@ using System.Linq;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using CommunityToolkit.Mvvm.Messaging.Messages;
 using JoshWellControl.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
@@ -14,6 +16,9 @@ public sealed partial class StepDetailsViewModel : ObservableObject
 {
 	public string Header { get; }
 	[ObservableProperty] private TripStep step = new();
+	
+	public double FixedTdTvd_m { get; set; }
+	
 	public ICommand CloseCommand { get; }
 
 	[RelayCommand]
@@ -46,5 +51,20 @@ public sealed partial class StepDetailsViewModel : ObservableObject
 		Header = $"MD {step.BitMD_m:F1}  |  TVD {step.BitTVD_m:F1}";
 		CloseCommand = new Command(async () => await Application.Current.MainPage.Navigation.PopModalAsync());
 	}
-	
+
+	partial void OnStepChanged(TripStep? value)
+	{
+		FixedTdTvd_m = Step.BottomTVD_m;
+		RefreshDiagram();
+	}
+
+	public void RefreshDiagram()
+	{
+		WeakReferenceMessenger.Default.Send(
+			new DiagramRefreshMessage((Step, FixedTdTvd_m))
+		);
+	}
 }
+
+public sealed class DiagramRefreshMessage((TripStep?, double?) value)
+	: ValueChangedMessage<(TripStep? Step, double? FixedTdTvd_m)>(value);
