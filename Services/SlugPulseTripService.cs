@@ -58,7 +58,7 @@ namespace JoshWellControl.Services
             public double? ReseatFloatPressure_kPa        { get; init; } // default 0.6×crack
             public double BitFlowArea_m2      { get; init; } = 2.5e-4;  // ~0.56 in^2 equiv
             public double BitDischargeCoeff   { get; init; } = 0.62;    // orifice Cd
-            public double MaxDumpFracPerStep  { get; init; } = 0.5;     // don't empty string in one go
+            public double MaxDumpFracPerStep  { get; init; } = 1.0;     // don't empty string in one go
 
             // Equalization options at start
             public bool   SkipSlugEqualizationInSimulation { get; init; } = false;
@@ -125,6 +125,9 @@ namespace JoshWellControl.Services
 
             // Loop deep→shallow
             double tdTvd = tvdOfMd(input.StartBitMD_m);
+            double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 /* rename to TargetESDAtTD_kgpm3 later */
+                * 9.81 * tdTvd / 1000.0;
+            
             while (bitMD > input.EndMD_m + 1e-9)
             {
                 double nextMD = Math.Max(input.EndMD_m, bitMD - step);
@@ -208,7 +211,15 @@ namespace JoshWellControl.Services
                 // Re-anchor stacks to the NEW bit depth
                 bitMD = nextMD;
                 ann.AdjustBit(bitMD);
-                str.AdjustBit(bitMD);
+                if (floatClosed)
+                {
+                    str.ShrinkFromTop(dL, bitMD);
+                }
+                else
+                {
+                    str.AdjustBit(bitMD);
+                }
+                
                 ann.EnsureInvariants(bitMD);
                 str.EnsureInvariants(bitMD);
 
@@ -281,7 +292,6 @@ namespace JoshWellControl.Services
                 var totalsAnnulus = Sum(rowsAnnulus);
                 var totalsString  = Sum(rowsString);
 
-                double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 * G * tdTvd / 1000.0;
                 double sabp_kpa_raw = 0;
                 double swab_kPa = 0;
                 double sabpDyn_kPa = 0;
@@ -369,6 +379,344 @@ namespace JoshWellControl.Services
             }
 
             return results;
+        }
+
+        // =========================
+        // OPTIMIZER: choose slug & kill mud densities that best exploit slug-pulse while meeting target ESD
+        // =========================
+        public sealed class OptimizeInput
+        {
+            // A baseline run to inherit all geometry/timing/controls from
+            public required Input BaseRun { get; init; }
+
+            // Search ranges (kg/m3)
+            public required double SlugMin_kgpm3 { get; init; }
+            public required double SlugMax_kgpm3 { get; init; }
+            public double SlugStep_kgpm3 { get; init; } = 10.0;
+
+            public required double KillMin_kgpm3 { get; init; }
+            public required double KillMax_kgpm3 { get; init; }
+            public double KillStep_kgpm3 { get; init; } = 10.0;
+
+            // ESD tolerance around target (kg/m3)
+            public double TargetESD_Tol_kgpm3 { get; init; } = 0.1;
+
+            // Scoring weights (higher score is better)
+            // - We prefer larger string dump (more slug mud moved to annulus)
+            // - We penalize large surface top-up, especially during float-closed "wet" pulls
+            // - We penalize deviation from target ESD and high SABP
+            public double W_Dump_m3       { get; init; } = 1.0;
+            public double W_Topup_m3      { get; init; } = 1.0;
+            public double W_WetFill_m3    { get; init; } = 1.5;
+            public double W_SABP_kPa      { get; init; } = 0.02;  // per kPa
+            public double W_ESD_kgpm3     { get; init; } = 500.0; // per (kg/m3)^2
+        }
+
+        public sealed record OptimizeReport(
+            double BestSlug_kgpm3,
+            double BestKill_kgpm3,
+            double BestScore,
+            double TotalDump_m3,
+            double TotalTopUp_m3,
+            double TotalWetFill_m3,
+            double AvgSABP_kPa,
+            double MaxSABP_kPa,
+            double FinalESD_TD_kgpm3,
+            int    EvalCount
+        );
+
+        /// <summary>
+        /// Grid-search over slug/kill density ranges to find a pair that:
+        /// - maximizes string-to-annulus dump (slug pulse),
+        /// - minimizes surface top-up (esp. wet-pipe), and
+        /// - stays close to the target ESD with reasonable SABP.
+        /// </summary>
+        public OptimizeReport OptimizeDensities(OptimizeInput opt, IGeometryService geom, SwabEstimatorService? swab = null)
+        {
+            swab ??= new SwabEstimatorService();
+
+            double bestScore = double.NegativeInfinity;
+            double bestSlug  = opt.SlugMin_kgpm3;
+            double bestKill  = opt.KillMin_kgpm3;
+            double bestDump  = 0, bestTopUp = 0, bestWet = 0, bestAvgSabp = 0, bestMaxSabp = 0, bestEcd = 0;
+            int evals = 0;
+
+            double clamp(double x, double lo, double hi) => Math.Max(lo, Math.Min(hi, x));
+
+            for (double slug = opt.SlugMin_kgpm3; slug <= opt.SlugMax_kgpm3 + 1e-9; slug += Math.Max(1.0, opt.SlugStep_kgpm3))
+            {
+                for (double kill = opt.KillMin_kgpm3; kill <= opt.KillMax_kgpm3 + 1e-9; kill += Math.Max(1.0, opt.KillStep_kgpm3))
+                {
+                    // Build the trial input (copy baseline and override the two densities)
+                    var trial = CopyWithDensities(opt.BaseRun, slug, kill);
+
+                    var s = EvaluateForScore(trial, geom, swab);
+                    evals++;
+
+                    // Penalties
+                    double esdErr = s.FinalESD_TD_kgpm3 - trial.TargetESDAtBit_kgpm3;
+                    // Soften penalty inside tolerance
+                    double esdPenalty = Math.Max(0.0, Math.Abs(esdErr) - opt.TargetESD_Tol_kgpm3);
+                    double score =
+                        + opt.W_Dump_m3    * s.TotalDump_m3
+                        - opt.W_Topup_m3   * s.TotalTopUp_m3
+                        - opt.W_WetFill_m3 * s.TotalWetFill_m3
+                        - opt.W_SABP_kPa   * s.SumSabp_kPa
+                        - opt.W_ESD_kgpm3  * esdPenalty * esdPenalty;
+
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestSlug  = slug;
+                        bestKill  = kill;
+                        bestDump  = s.TotalDump_m3;
+                        bestTopUp = s.TotalTopUp_m3;
+                        bestWet   = s.TotalWetFill_m3;
+                        bestAvgSabp = s.SumSabp_kPa;
+                        bestMaxSabp = s.MaxSabp_kPa;
+                        bestEcd     = s.FinalESD_TD_kgpm3;
+                    }
+                }
+            }
+
+            return new OptimizeReport(
+                BestSlug_kgpm3: bestSlug,
+                BestKill_kgpm3: bestKill,
+                BestScore: bestScore,
+                TotalDump_m3: bestDump,
+                TotalTopUp_m3: bestTopUp,
+                TotalWetFill_m3: bestWet,
+                AvgSABP_kPa: bestAvgSabp,
+                MaxSABP_kPa: bestMaxSabp,
+                FinalESD_TD_kgpm3: bestEcd,
+                EvalCount: evals
+            );
+        }
+
+        /// <summary>
+        /// Convenience wrapper: run the grid optimizer, then execute the best
+        /// slug/kill pair and return both the summary report and the best run.
+        /// </summary>
+        /// <param name="opt">Optimizer input (includes BaseRun and search ranges)</param>
+        /// <param name="geom">Geometry service</param>
+        /// <param name="swab">Optional swab estimator (reused across calls)</param>
+        /// <returns>(report, bestRun)</returns>
+        public (OptimizeReport report, List<TripStep> bestRun) OptimizeThenRun(
+            OptimizeInput opt,
+            IGeometryService geom,
+            SwabEstimatorService? swab = null)
+        {
+            // Run the grid search
+            var rep = OptimizeDensities(opt, geom, swab);
+
+            // Build the best-input using the found densities
+            var bestInput = CopyWithDensities(
+                opt.BaseRun,
+                rep.BestSlug_kgpm3,
+                rep.BestKill_kgpm3);
+
+            // Execute the best run so the caller can show the profile right away
+            var bestRun = Run(bestInput, geom, swab);
+
+            return (rep, bestRun);
+        }
+
+        // ---------- Lightweight evaluator (no TripStep allocation) ----------
+        private sealed class Score
+        {
+            public double TotalDump_m3;
+            public double TotalTopUp_m3;
+            public double TotalWetFill_m3;
+            public double SumSabp_kPa;
+            public double MaxSabp_kPa;
+            public int    Nsteps;
+            public double FinalESD_TD_kgpm3;
+        }
+
+        private Score EvaluateForScore(Input input, IGeometryService geom, SwabEstimatorService? swab)
+        {
+            swab ??= new SwabEstimatorService();
+            var tvdOfMd = input.TvdOfMd;
+
+            double bitMD = input.StartBitMD_m;
+            double step  = Math.Max(0.1, input.Step_m);
+            double sabp_kPa = input.InitialSABP_kPa;
+
+            var pocket = new List<NumericalTripModelService.Layer>();
+            var str = new NumericalTripModelService.Stack(NumericalTripModelService.Side.String,  geom, tvdOfMd);
+            var ann = new NumericalTripModelService.Stack(NumericalTripModelService.Side.Annulus, geom, tvdOfMd);
+
+            // Seed
+            str.SeedUniform(input.BaseMudDensity_kgpm3, 0.0, bitMD);
+            ann.SeedUniform(input.BaseMudDensity_kgpm3, 0.0, bitMD);
+
+            // Slug
+            if (input.SlugPlaceAtMD_m > 0 && input.SlugDensity_kgpm3 > 0)
+                NumericalTripModelService.StackOps.PaintInterval(str, 0.0, Math.Min(bitMD, input.SlugPlaceAtMD_m), input.SlugDensity_kgpm3);
+
+            if (!input.SkipSlugEqualizationInSimulation)
+            {
+                EqualizeAcrossBitOnce_StringOnly(str, ann, ref sabp_kPa, bitMD, input.SlugTotalVolume_m3, geom);
+            }
+            else if (input.MeasuredPitGainAtStart_m3.HasValue && input.MeasuredPitGainAtStart_m3.Value > EPS)
+            {
+                ApplyMeasuredEqualizationPitGain_StringOnly(str, bitMD, input.MeasuredPitGainAtStart_m3.Value,
+                    slugRho_kgpm3: input.SlugDensity_kgpm3, baseRho_kgpm3: input.BaseMudDensity_kgpm3, geom: geom);
+            }
+
+            double backfillRemaining = Math.Max(0.0, input.FixedBackfillVolume_m3);
+
+            bool floatClosed = true;
+            double crack_kPa  = input.CrackFloatPressure_kPa;
+            double reseat_kPa = input.ReseatFloatPressure_kPa ?? (0.6 * crack_kPa);
+            double tdTvd = tvdOfMd(input.StartBitMD_m);
+
+            var score = new Score();
+
+            while (bitMD > input.EndMD_m + 1e-9)
+            {
+                double nextMD = Math.Max(input.EndMD_m, bitMD - step);
+                double dL     = bitMD - nextMD;
+                double oldBit = bitMD;
+
+                // BEFORE carve
+                double Pann_bit = ann.PressureAtBit_kPa(sabp_kPa, oldBit);
+                double Pstr_bit = str.PressureAtBit_kPa(0.0,      oldBit);
+                double dP = Pstr_bit - Pann_bit;
+
+                // Optional swab assist for crack decision
+                if (input.UseSwabAssistOnCrack && dP < crack_kPa)
+                {
+                    var layersForSwab = ann.DebugLayers.Select(dl => new Layer
+                    {
+                        Rho_kgpm3 = dl.Rho,
+                        TopMD_m   = dl.TopMD,
+                        BottomMD_m= dl.BottomMD
+                    }).ToList();
+
+                    if (layersForSwab.Count > 0)
+                    {
+                        var est = swab.EstimateFromLayers_PowerLaw(
+                            layersForSwab, input.SwabTheta600, input.SwabTheta300,
+                            hoistSpeed_mpermin: Math.Max(0.1, input.HoistSpeed_m_per_min),
+                            eccentricityFactor: Math.Max(1.0, input.SwabEccentricity),
+                            step_m: Math.Max(0.5, input.SwabStep_m),
+                            geom: geom, traj: null, sabpSafety: 1.0);
+                        double swabAssist_kPa = Math.Max(0.0, est.TotalSwab_kPa) * input.SwabAssistFraction;
+                        dP = Pstr_bit - (Pann_bit - swabAssist_kPa);
+                    }
+                }
+
+                // Hysteresis
+                if (floatClosed) { if (dP >= crack_kPa) floatClosed = false; }
+                else             { if (dP <= reseat_kPa) floatClosed = true; }
+
+                // --- Pocket first ---
+                double lenA=0, vA=0, mA=0; // annulus fed to pocket
+                double lenS=0, vS=0, mS=0; // string fed to pocket
+
+                if (!floatClosed)
+                {
+                    (lenS, mS, vS) = NumericalTripModelService.StackOps.TakeBottomMassByLen(str,  sideAnnulus:false, lenReq:dL, geom:geom);
+                    (lenA, mA, vA) = NumericalTripModelService.StackOps.TakeBottomMassByLen(ann, sideAnnulus:true,  lenReq:dL, geom:geom);
+                    double vSteel = geom.SteelArea_m2(oldBit) * dL;
+                    double rhoA   = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3;
+                    mA += rhoA * vSteel; vA += vSteel;
+                }
+                else
+                {
+                    (lenA, mA, vA) = NumericalTripModelService.StackOps.TakeBottomMassByLen(ann, sideAnnulus:true, lenReq:dL, geom:geom);
+                    double vSteel = geom.VolumeOfStringOD_m3(oldBit - dL, oldBit);
+                    double rhoA   = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3;
+                    mA += rhoA * vSteel; vA += vSteel;
+                }
+
+                double lenPocket = (!floatClosed) ? Math.Min(lenA, lenS) : lenA;
+                double mPocket   = mA + mS;
+                double vPocket   = vA + vS;
+                double rhoMix    = (vPocket > 1e-12) ? (mPocket / vPocket) : input.BaseMudDensity_kgpm3;
+
+                // Re-anchor stacks
+                bitMD = nextMD;
+                ann.AdjustBit(bitMD);
+                if (floatClosed) str.ShrinkFromTop(dL, bitMD);
+                else             str.AdjustBit(bitMD);
+
+                ann.EnsureInvariants(bitMD);
+                str.EnsureInvariants(bitMD);
+
+                AddPocketBelowBit(pocket, bitMD, rhoMix, lenPocket);
+
+                // --- Cross-flow pulse ---
+                double need_m3 = floatClosed ? geom.VolumeOfStringOD_m3(0, dL)
+                                             : geom.SteelArea_m2(bitMD) * dL;
+
+                double dt_s = dL / Math.Max(1e-6, input.HoistSpeed_m_per_min / 60.0);
+                double dumpLen_m=0, dumpVol_m3=0;
+                bool pulsed = DumpAcrossFloatForStep(
+                    str, ann, bitMD, sabp_kPa,
+                    crack_kPa, reseat_kPa,
+                    input.HoistSpeed_m_per_min, dt_s,
+                    input.BitDischargeCoeff, input.BitFlowArea_m2,
+                    tvdOfMd, geom,
+                    ref need_m3, input.MaxDumpFracPerStep,
+                    out dumpLen_m, out dumpVol_m3);
+
+                score.TotalDump_m3 += Math.Max(0.0, dumpVol_m3);
+
+                // --- Backfill after pulse ---
+                double usedKill = 0.0, usedBase = 0.0;
+                if (need_m3 > 1e-12)
+                {
+                    // Use remaining fixed kill volume first (unless policy says stay on kill only)
+                    double useKill = Math.Min(need_m3, backfillRemaining);
+                    if (!input.SwitchToBaseAfterFixed) useKill = need_m3; // all kill if not switching
+
+                    if (useKill > 1e-12)
+                    {
+                        ann.AddBackfillFromSurface(input.BackfillDensity_kgpm3, useKill, bitMD);
+                        ann.EnsureInvariants(bitMD);
+                        backfillRemaining -= useKill;
+                        need_m3 -= useKill;
+                        usedKill = useKill;
+                    }
+
+                    // If policy is to switch after fixed kill volume, use base for the remainder
+                    if (need_m3 > 1e-12 && input.SwitchToBaseAfterFixed)
+                    {
+                        ann.AddBackfillFromSurface(input.BaseMudDensity_kgpm3, need_m3, bitMD);
+                        ann.EnsureInvariants(bitMD);
+                        usedBase = need_m3;
+                        need_m3 = 0.0;
+                    }
+                }
+
+                double topped = usedKill + usedBase;
+                score.TotalTopUp_m3 += topped;
+                if (floatClosed) score.TotalWetFill_m3 += topped;
+
+                // --- SABP + ESD snapshot (TD-anchored, include pocket below bit) ---
+                double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 * G * tdTvd / 1000.0; // rename setter clarifies TD
+
+                var rowsAnn = SnapshotStackAboveBit(ann,  bitMD, tvdOfMd, geom);
+                var rowsPok = SnapshotPocketBelowBit(pocket, bitMD, tvdOfMd);
+                var totalsAnn = Sum(rowsAnn);
+                var totalsPok = Sum(rowsPok);
+
+                double newSabp = Math.Max(0.0, targetP_TD_kPa - (totalsAnn.DeltaP_kPa + totalsPok.DeltaP_kPa));
+                sabp_kPa = input.HoldSABPOpen ? 0.0 : newSabp;
+
+                double esdTD = (totalsAnn.DeltaP_kPa + totalsPok.DeltaP_kPa + sabp_kPa) / 0.00981 / tdTvd;
+
+                score.SumSabp_kPa += sabp_kPa;
+                if (sabp_kPa > score.MaxSabp_kPa) score.MaxSabp_kPa = sabp_kPa;
+                score.Nsteps++;
+                score.FinalESD_TD_kgpm3 = esdTD;
+            }
+
+            // finalize
+            if (score.Nsteps > 0) score.SumSabp_kPa /= score.Nsteps;
+            return score;
         }
         #endregion
 
@@ -518,8 +866,19 @@ namespace JoshWellControl.Services
             double L_flow = (q_m3s * dt_s) / Math.Max(1e-8, A_str);
             if (L_flow <= 1e-3) return false;
 
-            // Available heavy length right above the bit
-            double availLen = Math.Max(0.0, Math.Min(bitMD, sLs[sIdx].BottomMD) - Math.Max(0.0, sLs[sIdx].TopMD));
+            // Available heavy length contiguous above the bit (may span multiple layers)
+            double availLen = 0.0;
+            double cursorTop = bitMD;
+            for (int i = sIdx; i >= 0; i--)
+            {
+                var L = sLs[i];
+                if (L.Rho <= rhoAnn + 1e-6) break; // stop when we hit non-heavier fluid
+                double segTop = Math.Max(0.0, L.TopMD);
+                double segBot = Math.Min(cursorTop, L.BottomMD);
+                if (segBot > segTop) availLen += (segBot - segTop);
+                cursorTop = segTop;
+                if (cursorTop <= 0.0 + 1e-9) break;
+            }
             if (availLen <= 1e-6) return false;
 
             double dTVD_per_m = Math.Max(1e-4, tvdOfMd(bitMD) - tvdOfMd(Math.Max(0.0, bitMD - 1.0)));
@@ -539,6 +898,10 @@ namespace JoshWellControl.Services
             NumericalTripModelService.StackOps.SplitAt(annulusStack, bitMD);
             NumericalTripModelService.StackOps.PaintInterval(annulusStack, fromMD, bitMD, rhoSlug);
             annulusStack.EnsureInvariants(bitMD);
+            // Re-anchor string bottom at the bit after removing a near-bit band.
+            // Important: do NOT call EnsureInvariants on the string here; we want to preserve
+            // the "air growth" at the top rather than stretching layers back to MD=0.
+            stringStack.AdjustBit(bitMD);
 
             dumpLen_m  = take.len;
             dumpVol_m3 = take.vol;
@@ -631,6 +994,51 @@ namespace JoshWellControl.Services
                 });
             }
             return rows;
+        }
+        
+        private static Input CopyWithDensities(Input src, double slug, double kill)
+        {
+            return new Input
+            {
+                TvdOfMd = src.TvdOfMd,
+                StartBitMD_m = src.StartBitMD_m,
+                EndMD_m = src.EndMD_m,
+                ShoeTvd_m = src.ShoeTvd_m,
+
+                BaseMudDensity_kgpm3 = src.BaseMudDensity_kgpm3,
+
+                SlugDensity_kgpm3 = slug,
+                SlugPlaceAtMD_m = src.SlugPlaceAtMD_m,
+                SlugTotalVolume_m3 = src.SlugTotalVolume_m3,
+
+                BackfillDensity_kgpm3 = kill,
+                FixedBackfillVolume_m3 = src.FixedBackfillVolume_m3,
+                SwitchToBaseAfterFixed = src.SwitchToBaseAfterFixed,
+
+                TargetESDAtBit_kgpm3 = src.TargetESDAtBit_kgpm3,
+                InitialSABP_kPa = src.InitialSABP_kPa,
+
+                Step_m = src.Step_m,
+                HoistSpeed_m_per_min = src.HoistSpeed_m_per_min,
+
+                CrackFloatPressure_kPa = src.CrackFloatPressure_kPa,
+                ReseatFloatPressure_kPa = src.ReseatFloatPressure_kPa,
+                BitFlowArea_m2 = src.BitFlowArea_m2,
+                BitDischargeCoeff = src.BitDischargeCoeff,
+                MaxDumpFracPerStep = src.MaxDumpFracPerStep,
+
+                SkipSlugEqualizationInSimulation = src.SkipSlugEqualizationInSimulation,
+                MeasuredPitGainAtStart_m3 = src.MeasuredPitGainAtStart_m3,
+
+                HoldSABPOpen = src.HoldSABPOpen,
+
+                UseSwabAssistOnCrack = src.UseSwabAssistOnCrack,
+                SwabTheta600 = src.SwabTheta600,
+                SwabTheta300 = src.SwabTheta300,
+                SwabEccentricity = src.SwabEccentricity,
+                SwabStep_m = src.SwabStep_m,
+                SwabAssistFraction = src.SwabAssistFraction
+            };
         }
 
         private static NumericalTripModelService.LayerTotals Sum(IEnumerable<LayerRow> rows)

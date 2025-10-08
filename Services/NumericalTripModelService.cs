@@ -695,7 +695,10 @@ namespace JoshWellControl.Services
 			var endOfWellTD = tvdOfMd(input.StartBitMD_m);
 
 			#region newLoop
-
+			double tdTvd = tvdOfMd(input.StartBitMD_m);
+			double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 /* rename to TargetESDAtTD_kgpm3 later */
+				* 9.81 * tdTvd / 1000.0;
+			
 			while (bitMD > input.EndMD_m + 1e-9)
 			{
 				double nextMD = Math.Max(input.EndMD_m, bitMD - step);
@@ -789,7 +792,6 @@ namespace JoshWellControl.Services
 				}
 				// 5) Pressures and SABP using updated stacks and pocket
 				// double P_ann_toBit_kPa = annulusStack.PressureAtBit_kPa(0.0, bitMD);
-				double tdTvd = tvdOfMd(input.StartBitMD_m);
 				// double P_pocket_toTD_kPa = PocketOps.PressureToTvd_kPa(pocketLayers, bitMD, tdTvd, tvdOfMd);
 
 				// (re)add the TVD coverage diagnostics you used before:
@@ -805,9 +807,6 @@ namespace JoshWellControl.Services
 					double dv = Math.Max(0.0, tvdOfMd(b) - tvdOfMd(a));
 					pocketTvdCovered += dv;
 				}
-
-				double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 * G * tdTvd / 1000.0;
-
 				// 6) ESDs + record (bitMD is already nextMD)
 				
 				// NEW: build all three snapshots while stacks are in-scope for this step and use them to determine ECD.

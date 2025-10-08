@@ -18,7 +18,7 @@
 
 	<ContentPage.ToolbarItems>
 		<ToolbarItem Text="Validate" Priority="0" Order="Primary"
-		             Command="{Binding ValidateCommand}" />
+		             Command="{Binding 	RunSlugPulseOptimizeCommand}" />
 		<ToolbarItem Text="Run Continuous Drain Model" Priority="1" Order="Primary"
 		             Command="{Binding RunCommand}"
 		             IsEnabled="{Binding CanRun}" />
