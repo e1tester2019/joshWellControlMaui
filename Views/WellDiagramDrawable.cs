@@ -78,7 +78,7 @@ namespace JoshWellControl.Views
         const float Pad = 16f;
         const float LegendBox = 14f;
 
-        record Columns(float AnnL, float StrL, float AnnR, float Width);
+        record Columns(float AnnL, float StrL, float AnnR, float Width, float FullWidth);
 
         static Columns LayoutColumns(RectF r)
         {
@@ -90,7 +90,8 @@ namespace JoshWellControl.Views
                 AnnL: x0,
                 StrL: x0 + colW + gap,
                 AnnR: x0 + 2 * colW + 2 * gap,
-                Width: colW
+                Width: colW,
+                FullWidth: r.Width - 2
             );
         }
 
@@ -125,6 +126,8 @@ namespace JoshWellControl.Views
                 if (yBot <= yTop + 0.5f) continue;
 
                 c.FillColor = colorForRho(L.Rho_kgpm3, rhoMin, rhoMax);
+                c.StrokeColor = colorForRho(L.Rho_kgpm3, rhoMin, rhoMax);
+                c.StrokeSize = 0f;
                 c.FillRectangle(x, yTop, w, yBot - yTop);
             }
         }
@@ -133,6 +136,17 @@ namespace JoshWellControl.Views
 
         double _cachedTdTvd_m = 0;      // captured once from first step if FixedTdTvd_m == 0
         double _rhoMin = 1200, _rhoMax = 1800;
+
+        // Draw only left & right edges of a tube (no top/bottom stroke)
+        static void DrawTubeSides(ICanvas c, float x, float w, float yTop, float yBot, Color stroke, float strokeSize = 2f)
+        {
+            c.StrokeColor = stroke;
+            c.StrokeSize  = strokeSize;
+            // left
+            c.DrawLine(x, yTop, x, yBot);
+            // right
+            c.DrawLine(x + w, yTop, x + w, yBot);
+        }
 
         // ---- draw -----------------------------------------------------------
 
@@ -177,13 +191,9 @@ namespace JoshWellControl.Views
 
             var cols = LayoutColumns(plot);
             var yOf = MakeYMap(tdTvd, plot);
-
-            // frames
-            canvas.StrokeColor = TubeOutline;
-            canvas.StrokeSize = 2f;
-            void Tube(float x) => canvas.DrawRectangle(x, plot.Top, cols.Width, plot.Height);
-            Tube(cols.AnnL); Tube(cols.StrL); Tube(cols.AnnR);
-
+            float ySurf = yOf(0);
+            float yBit  = yOf(step.BitTVD_m);
+            
             // headings
             canvas.FontSize = 16;
             canvas.FontColor = LabelColor;
@@ -191,16 +201,23 @@ namespace JoshWellControl.Views
             DrawTopCentered(canvas, "String",  cols.StrL, cols.Width, plot.Top - 18);
             DrawTopCentered(canvas, "Annulus", cols.AnnR, cols.Width, plot.Top - 18);
 
-            // annulus above bit (both sides)
-            var annAbove = annSeq.Where(l => l.BottomTVD <= step.BitTVD_m);
-            DrawStackSegments(canvas, cols.AnnL, cols.Width, annAbove, yOf, MudColor, _rhoMin, _rhoMax);
-            DrawStackSegments(canvas, cols.AnnR, cols.Width, annAbove, yOf, MudColor, _rhoMin, _rhoMax);
+            // annulus above bit (both sides); if no rows, fill with base mud so no gaps
+            var annAbove = annSeq.Where(l => l.BottomTVD <= step.BitTVD_m).ToArray();
+            if (annAbove.Length > 0)
+            {
+                DrawStackSegments(canvas, cols.AnnL, cols.Width, annAbove, yOf, MudColor, _rhoMin, _rhoMax);
+                DrawStackSegments(canvas, cols.AnnR, cols.Width, annAbove, yOf, MudColor, _rhoMin, _rhoMax);
+            }
+            else
+            {
+                canvas.FillColor = MudColor(step.BaseMud_kgpm3, _rhoMin, _rhoMax);
+                var h = Math.Max(0, yBit - ySurf);
+                canvas.FillRectangle(cols.AnnL, ySurf, cols.Width, h);
+                canvas.FillRectangle(cols.AnnR, ySurf, cols.Width, h);
+            }
 
             // string mud above bit (or fallback to base mud)
             var strAbove = strSeq.Where(l => l.BottomTVD <= step.BitTVD_m);
-
-            float ySurf = yOf(0);
-            float yBit  = yOf(step.BitTVD_m);
 
             if (strAbove.Any())
                 DrawStackSegments(canvas, cols.StrL, cols.Width, strAbove, yOf, MudColor, _rhoMin, _rhoMax);
@@ -209,12 +226,6 @@ namespace JoshWellControl.Views
                 canvas.FillColor = MudColor(step.BaseMud_kgpm3, _rhoMin, _rhoMax);
                 canvas.FillRectangle(cols.StrL, ySurf, cols.Width, Math.Max(0, yBit - ySurf));
             }
-
-            // steel overlay (surface → bit), centered inside the string tube
-            canvas.FillColor = Steel;
-            var steelX = cols.StrL + cols.Width * 0.18f;
-            var steelW = cols.Width * 0.64f;
-            canvas.FillRectangle(steelX, ySurf, steelW, Math.Max(0, yBit - ySurf));
 
             // pocket below bit — mirror to both annulus panes and tint inside string near tip
             var pocketBelow = pocketSeq
@@ -228,52 +239,17 @@ namespace JoshWellControl.Views
 
             if (pocketBelow.Any())
             {
-                DrawStackSegments(canvas, cols.AnnL, cols.Width, pocketBelow, yOf, PocketColor, _rhoMin, _rhoMax);
-                DrawStackSegments(canvas, cols.AnnR, cols.Width, pocketBelow, yOf, PocketColor, _rhoMin, _rhoMax);
-                // subtle hint inside string (not full width)
-                DrawStackSegments(canvas, cols.StrL + cols.Width * 0.10f, cols.Width * 0.80f,
-                                  pocketBelow, yOf, PocketColor, _rhoMin, _rhoMax);
+                DrawStackSegments(canvas, cols.AnnL, cols.FullWidth, pocketBelow, yOf, MudColor, _rhoMin, _rhoMax);
             }
 
-            // bit line
-            canvas.StrokeColor = BitLineColor;
-            canvas.StrokeSize = 2.5f;
-            canvas.DrawLine(plot.Left, yBit, plot.Right, yBit);
-            canvas.FontColor = BitLineColor;
-            canvas.FontSize = 12;
-            canvas.DrawString("Bit", plot.Right - 40, yBit - 2, HorizontalAlignment.Right);
-
-            // TD line (fixed)
-            float yTD = yOf(tdTvd);
-            canvas.DrawLine(plot.Left, yTD, plot.Right, yTD);
-            canvas.DrawString($"TD {tdTvd:F0} m", plot.Right - 4, yTD + 2, HorizontalAlignment.Right);
-
-            // legend + backfill
-            DrawLegend(canvas, new RectF(cols.AnnR, plot.Top + 8, cols.Width, 50));
-            canvas.FontColor = LabelColor;
-            canvas.FontSize = 18;
-            canvas.DrawString($"Backfill remaining   {step.BackfillRemaining_m3:F3} m³",
-                               plot.Left, dirtyRect.Top + 6, HorizontalAlignment.Left);
+            // outlines drawn last so frames sit on top and string appears clipped at the bit.
+            // We draw only the vertical sides to avoid a bottom border at yBit (which looked like a horizontal line).
+            DrawTubeSides(canvas, cols.StrL, cols.Width, ySurf, yBit,  TubeOutline, 2f); // String (surface→bit)
+            DrawTubeSides(canvas, cols.AnnL, cols.Width, ySurf, yBit,  TubeOutline, 2f); // Annulus L (surface→bit)
+            DrawTubeSides(canvas, cols.AnnR, cols.Width, ySurf, yBit,  TubeOutline, 2f); // Annulus R (surface→bit)
         }
 
         // ---- small helpers --------------------------------------------------
-
-        static void DrawLegend(ICanvas c, RectF box)
-        {
-            c.FontColor = LegendText;
-            c.FontSize = 12;
-
-            // pocket swatch
-            c.FillColor = Lerp(PocketLight, PocketDark, 0.4);
-            c.FillRectangle(box.Left, box.Top, LegendBox, LegendBox);
-            c.DrawString("Pocket", box.Left + LegendBox + 8, box.Top + 2, HorizontalAlignment.Left);
-
-            // mud swatch
-            c.FillColor = Lerp(MudLight, MudDark, 0.4);
-            c.FillRectangle(box.Left, box.Top + LegendBox + 6, LegendBox, LegendBox);
-            c.DrawString("Mud (ρ↑ → darker)", box.Left + LegendBox + 8, box.Top + LegendBox + 8, HorizontalAlignment.Left);
-        }
-
         static void DrawCenteredText(ICanvas c, RectF r, string text)
         {
             c.FontSize = 16;
