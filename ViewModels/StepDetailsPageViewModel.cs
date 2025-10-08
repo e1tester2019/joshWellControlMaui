@@ -2,17 +2,43 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using JoshWellControl.Models;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Maui.Controls;
 
 namespace JoshWellControl.ViewModels;
 
-public sealed class StepDetailsViewModel
+public sealed partial class StepDetailsViewModel : ObservableObject
 {
 	public string Header { get; }
-	
-	public TripStep Step { get; }
+	[ObservableProperty] private TripStep step = new();
 	public ICommand CloseCommand { get; }
+
+	[RelayCommand]
+	private void NextStep()
+	{
+		var vM = Application.Current.MainPage.Handler.MauiContext.Services.GetRequiredService<SimulationViewModel>();
+		if (vM == null) return;
+		var index = vM.Steps.IndexOf(Step);
+		if (index != null && index < vM.Steps.Count - 1)
+		{
+			Step = vM.Steps[index + 1];
+		}
+	}
+	
+	[RelayCommand]
+	private void PreviousStep()
+	{
+		var vM = Application.Current.MainPage.Handler.MauiContext.Services.GetRequiredService<SimulationViewModel>();
+		if (vM == null) return;
+		var index = vM.Steps.IndexOf(Step);
+		if (index != null && index > 0)
+		{
+			Step = vM.Steps[index - 1];
+		}
+	}
 
 	public StepDetailsViewModel(TripStep step)
 	{

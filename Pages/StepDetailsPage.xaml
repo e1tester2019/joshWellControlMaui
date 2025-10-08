@@ -136,6 +136,10 @@
 				</Grid>
 			</Grid>
 		</ScrollView>
-		<Button Grid.Row="2" Text="Close" Command="{Binding CloseCommand}" HorizontalOptions="Fill" />
+		<Grid Grid.Row="2" ColumnDefinitions="*,*,*">
+			<Button Grid.Column="0" Text="Previous" Command="{Binding PreviousStepCommand}" HorizontalOptions="Fill" />
+			<Button Grid.Column="1" Text="Close" Command="{Binding CloseCommand}" HorizontalOptions="Fill" />
+			<Button Grid.Column="2" Text="Next" Command="{Binding NextStepCommand}" HorizontalOptions="Fill" />
+		</Grid>
 	</Grid>
 </ContentPage>
