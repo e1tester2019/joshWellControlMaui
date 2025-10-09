@@ -48,8 +48,8 @@ namespace JoshWellControl.Views
 
         static readonly Color MudLight     = new(0.10f, 0.65f, 0.85f, 1f);
         static readonly Color MudDark      = new(0.05f, 0.30f, 0.55f, 1f);
-        static readonly Color PocketLight  = new(0.35f, 0.30f, 0.60f, 1f);
-        static readonly Color PocketDark   = new(0.20f, 0.15f, 0.35f, 1f);
+        static readonly Color PocketLight  = new(0.10f, 0.65f, 0.85f, 1f);
+        static readonly Color PocketDark   = new(0.05f, 0.30f, 0.55f, 1f);
         static readonly Color Steel        = new(0.05f, 0.15f, 0.22f, 0.55f);
 
         static Color Lerp(Color a, Color b, double t)
@@ -63,7 +63,7 @@ namespace JoshWellControl.Views
             );
         }
 
-        static Color MudColor(double rho, double min, double max)    => Lerp(MudLight,    MudDark,    Normalize(rho, min, max));
+        static Color MudColor(double rho, double min, double max)    => Lerp(MudLight,    MudDark,    Normalize(rho, 0, 2200));
         static Color PocketColor(double rho, double min, double max) => Lerp(PocketLight, PocketDark, Normalize(rho, min, max));
 
         static double Normalize(double v, double min, double max)
