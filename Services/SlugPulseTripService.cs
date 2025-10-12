@@ -41,7 +41,7 @@ namespace JoshWellControl.Services
             public double SlugTotalVolume_m3  { get; init; }
 
             // Backfill
-            public double BackfillDensity_kgpm3    { get; init; }
+            public double BackfillDensity_kgpm3    { get; set; }
             public double FixedBackfillVolume_m3   { get; init; }
             public bool   SwitchToBaseAfterFixed   { get; init; } = true;
 
@@ -50,7 +50,7 @@ namespace JoshWellControl.Services
             public double InitialSABP_kPa { get; init; } = 0.0;
 
             // Step / hoist
-            public double Step_m               { get; init; } = 10.0;
+            public double Step_m               { get; set; } = 10.0;
             public double HoistSpeed_m_per_min{ get; init; } = 10.0; // affects step time for pulse
 
             // Float behavior (hysteresis) & nozzle model
@@ -58,7 +58,7 @@ namespace JoshWellControl.Services
             public double? ReseatFloatPressure_kPa        { get; init; } // default 0.6×crack
             public double BitFlowArea_m2      { get; init; } = 2.5e-4;  // ~0.56 in^2 equiv
             public double BitDischargeCoeff   { get; init; } = 0.62;    // orifice Cd
-            public double MaxDumpFracPerStep  { get; init; } = 1.0;     // don't empty string in one go
+            public double MaxDumpFracPerStep  { get; init; } = 0.5;     // don't empty string in one go
 
             // Equalization options at start
             public bool   SkipSlugEqualizationInSimulation { get; init; } = false;
@@ -74,6 +74,11 @@ namespace JoshWellControl.Services
             public double SwabEccentricity     { get; init; } = 1.0;
             public double SwabStep_m           { get; init; } = 5.0;
             public double SwabAssistFraction   { get; init; } = 1.0;
+
+            // Performance / diagnostics controls
+            public bool   EmitSnapshots      { get; set; } = true; // set false to avoid per-step LayerRow allocations
+            public bool   EmitDebugKVs       { get; set; } = true; // set false to skip DebugKV strings in TripStep
+            public int    SwabEveryNSteps    { get; set; } = 1;    // 1=every step, N=every Nth, 0=disable swab calc
         }
         #endregion
 
@@ -86,6 +91,9 @@ namespace JoshWellControl.Services
             double bitMD = input.StartBitMD_m;
             double step  = Math.Max(0.1, input.Step_m);
             double sabp_kPa = input.InitialSABP_kPa;
+
+            int stepIndex = 0;
+            double lastSwab_kPa = 0.0;
 
             // Reuse NumericalTripModelService stacks for bookkeeping
             var str = new NumericalTripModelService.Stack(NumericalTripModelService.Side.String,  geom, tvdOfMd);
@@ -160,7 +168,7 @@ namespace JoshWellControl.Services
                             geom: geom,
                             traj: null,
                             sabpSafety: 1.0);
-                        double swabAssist_kPa = Math.Max(0.0, est.TotalSwab_kPa) * input.SwabAssistFraction;
+                        double swabAssist_kPa = Math.Max(0.0, est.TotalSwab_kPa) * Math.Clamp(input.SwabAssistFraction, 0.0, 1.0);
                         dP = Pstr_bit - (Pann_bit - swabAssist_kPa);
                     }
                 }
@@ -284,13 +292,25 @@ namespace JoshWellControl.Services
                 }
 
                 // --- 4) Totals, SABP, ESD, swab readout ---
-                var rowsPocket  = SnapshotPocketBelowBit(pocket, bitMD, tvdOfMd);
-                var rowsAnnulus = SnapshotStackAboveBit(ann,  bitMD, tvdOfMd, geom);
-                var rowsString  = SnapshotStackAboveBit(str,  bitMD, tvdOfMd, geom);
+                List<LayerRow> rowsPocket = null, rowsAnnulus = null, rowsString = null;
+                NumericalTripModelService.LayerTotals totalsPocket, totalsAnnulus, totalsString;
 
-                var totalsPocket  = Sum(rowsPocket);
-                var totalsAnnulus = Sum(rowsAnnulus);
-                var totalsString  = Sum(rowsString);
+                if (input.EmitSnapshots)
+                {
+                    rowsPocket  = SnapshotPocketBelowBit(pocket, bitMD, tvdOfMd);
+                    rowsAnnulus = SnapshotStackAboveBit(ann,  bitMD, tvdOfMd, geom);
+                    rowsString  = SnapshotStackAboveBit(str,  bitMD, tvdOfMd, geom);
+
+                    totalsPocket  = Sum(rowsPocket);
+                    totalsAnnulus = Sum(rowsAnnulus);
+                    totalsString  = Sum(rowsString);
+                }
+                else
+                {
+                    totalsPocket  = TotalsPocketBelowBitFast(pocket, bitMD, tvdOfMd);
+                    totalsAnnulus = TotalsAnnulusAboveBitFast(ann, bitMD, tvdOfMd, geom);
+                    totalsString  = TotalsStringAboveBitFast(str, bitMD, tvdOfMd, geom);
+                }
 
                 double sabp_kpa_raw = 0;
                 double swab_kPa = 0;
@@ -306,27 +326,35 @@ namespace JoshWellControl.Services
                     sabp_kPa = Math.Max(0, targetP_TD_kPa - totalsPocket.DeltaP_kPa - totalsAnnulus.DeltaP_kPa);
 
                     // Optional swab number for UI (not used in hydraulics here)
-                    if (rowsAnnulus.Count > 0)
+                    bool hasAnnulus = input.EmitSnapshots ? (rowsAnnulus != null && rowsAnnulus.Count > 0)
+                                                          : (ann.DebugLayers.Count > 0);
+
+                    if (hasAnnulus)
                     {
-                        var layersForSwab = ann.DebugLayers.Select(dl => new Layer
+                        if (input.SwabEveryNSteps > 0 && (stepIndex % input.SwabEveryNSteps == 0))
                         {
-                            Rho_kgpm3 = dl.Rho,
-                            TopMD_m   = dl.TopMD,
-                            BottomMD_m= dl.BottomMD
-                        }).ToList();
-                        if (layersForSwab.Count > 0)
-                        {
-                            var est = swab.EstimateFromLayers_PowerLaw(
-                                layersForSwab,
-                                input.SwabTheta600, input.SwabTheta300,
-                                hoistSpeed_mpermin: Math.Max(0.1, input.HoistSpeed_m_per_min),
-                                eccentricityFactor: Math.Max(1.0, input.SwabEccentricity),
-                                step_m: Math.Max(0.5, input.SwabStep_m),
-                                geom: geom,
-                                traj: null,
-                                sabpSafety: 1.1);
-                            swab_kPa = Math.Max(0.0, est.RecommendedSABP_kPa);
+                            var layersForSwab = ann.DebugLayers.Select(dl => new Layer
+                            {
+                                Rho_kgpm3 = dl.Rho,
+                                TopMD_m   = dl.TopMD,
+                                BottomMD_m= dl.BottomMD
+                            }).ToList();
+
+                            if (layersForSwab.Count > 0)
+                            {
+                                var est = swab.EstimateFromLayers_PowerLaw(
+                                    layersForSwab,
+                                    input.SwabTheta600, input.SwabTheta300,
+                                    hoistSpeed_mpermin: Math.Max(0.1, input.HoistSpeed_m_per_min),
+                                    eccentricityFactor: Math.Max(1.0, input.SwabEccentricity),
+                                    step_m: Math.Max(0.5, input.SwabStep_m),
+                                    geom: geom,
+                                    traj: null,
+                                    sabpSafety: 1.1);
+                                lastSwab_kPa = Math.Max(0.0, est.RecommendedSABP_kPa);
+                            }
                         }
+                        swab_kPa = (input.SwabEveryNSteps == 0) ? 0.0 : lastSwab_kPa;
                         sabpDyn_kPa = Math.Max(0.0, sabp_kPa + swab_kPa);
                     }
                 }
@@ -337,16 +365,20 @@ namespace JoshWellControl.Services
                 esdBit = Math.Max(0.0, esdBit);
 
                 // ---- Record
-                var kvs = new List<DebugKV>
+                List<DebugKV> kvs = null;
+                if (input.EmitDebugKVs)
                 {
-                    new() { Key = "MD step", Value = $"{F0(oldBit)} → {F0(bitMD)} (dL={F1(dL)} m)" },
-                    new() { Key = "Float closed", Value = $"{floatClosed}" },
-                    new() { Key = "dP across float", Value = $"{F0(dP)} kPa (crack={F0(crack_kPa)}, reseat={F0(reseat_kPa)})" },
-                    new() { Key = "Pocket len / ρmix", Value = $"{F1(lenPocket)} m / {F1(rhoMix)} kg/m³" },
-                    new() { Key = "Pulse dump len/vol", Value = $"{F2(dumpLen_m)} m / {F3(dumpVol_m3)} m³" },
-                    new() { Key = "Backfill: kill/base", Value = $"{F3(usedKill_m3)} / {F3(usedBase_m3)} m³" },
-                    new() { Key = "Backfill remaining", Value = $"{F3(backfillRemaining)} m³" },
-                };
+                    kvs = new List<DebugKV>
+                    {
+                        new() { Key = "MD step", Value = $"{F0(oldBit)} → {F0(bitMD)} (dL={F1(dL)} m)" },
+                        new() { Key = "Float closed", Value = $"{floatClosed}" },
+                        new() { Key = "dP across float", Value = $"{F0(dP)} kPa (crack={F0(crack_kPa)}, reseat={F0(reseat_kPa)})" },
+                        new() { Key = "Pocket len / ρmix", Value = $"{F1(lenPocket)} m / {F1(rhoMix)} kg/m³" },
+                        new() { Key = "Pulse dump len/vol", Value = $"{F2(dumpLen_m)} m / {F3(dumpVol_m3)} m³" },
+                        new() { Key = "Backfill: kill/base", Value = $"{F3(usedKill_m3)} / {F3(usedBase_m3)} m³" },
+                        new() { Key = "Backfill remaining", Value = $"{F3(backfillRemaining)} m³" },
+                    };
+                }
 
                 var stepOut = new TripStep
                 {
@@ -363,10 +395,10 @@ namespace JoshWellControl.Services
                     ESDatBottom_kgpm3 = esdTD,
                     BaseMud_kgpm3 = input.BaseMudDensity_kgpm3,
 
-                    Details = kvs,
-                    LayersPocket = rowsPocket,
-                    LayersAnnulus = rowsAnnulus,
-                    LayersString = rowsString,
+                    Details = kvs ?? [],
+                    LayersPocket = rowsPocket ?? new List<LayerRow>(0),
+                    LayersAnnulus = rowsAnnulus ?? new List<LayerRow>(0),
+                    LayersString = rowsString ?? new List<LayerRow>(0),
                     TotalsPocket = totalsPocket,
                     TotalsAnnulus = totalsAnnulus,
                     TotalsString = totalsString,
@@ -376,6 +408,7 @@ namespace JoshWellControl.Services
                 };
 
                 results.Add(stepOut);
+                stepIndex++;
             }
 
             return results;
@@ -402,14 +435,25 @@ namespace JoshWellControl.Services
             public double TargetESD_Tol_kgpm3 { get; init; } = 0.1;
 
             // Scoring weights (higher score is better)
-            // - We prefer larger string dump (more slug mud moved to annulus)
-            // - We penalize large surface top-up, especially during float-closed "wet" pulls
-            // - We penalize deviation from target ESD and high SABP
-            public double W_Dump_m3       { get; init; } = 1.0;
-            public double W_Topup_m3      { get; init; } = 1.0;
-            public double W_WetFill_m3    { get; init; } = 1.5;
-            public double W_SABP_kPa      { get; init; } = 0.02;  // per kPa
-            public double W_ESD_kgpm3     { get; init; } = 500.0; // per (kg/m3)^2
+            // - Prefer larger string-to-annulus dump (slug pulse)
+            // - Penalize large surface top-up, especially wet-pipe top-up
+            // - Penalize deviation from target ESD and high SABP
+            // - NEW: penalize non-zero end-of-well SABP explicitly
+            // - NEW: encourage a sensible gap between slug and kill densities
+            // - NEW: slight reward for heavier slug (relative to base)
+            public double W_Dump_m3         { get; init; } = 1.0;
+            public double W_Topup_m3        { get; init; } = 1.0;
+            public double W_WetFill_m3      { get; init; } = 1.5;
+            public double W_SABP_kPa        { get; init; } = 0.02;    // per kPa (average SABP over run)
+            public double W_ESD_kgpm3       { get; init; } = 500.0;   // per (kg/m3)^2 (outside tolerance)
+            public double W_EndSABP_kPa     { get; init; } = 0.5;     // per kPa at end of well (pulls to 0)
+            public double MinSlugKillGap_kgpm3 { get; init; } = 50.0; // require slug - kill >= gap
+            public double W_GapPenalty      { get; init; } = 0.5;     // per kg/m3 short of the desired gap
+            public double W_SlugHeaviness   { get; init; } = 0.02;    // reward per kg/m3 above base mud
+
+            // Refinement pass around the best coarse result
+            public double RefineWindow_kgpm3 { get; init; } = 15.0;   // +/- window around coarse best
+            public double RefineStep_kgpm3   { get; init; } = 1.0;    // fine step (set <= coarse step to enable)
         }
 
         public sealed record OptimizeReport(
@@ -422,6 +466,7 @@ namespace JoshWellControl.Services
             double AvgSABP_kPa,
             double MaxSABP_kPa,
             double FinalESD_TD_kgpm3,
+            double EndSABP_kPa,
             int    EvalCount
         );
 
@@ -438,7 +483,7 @@ namespace JoshWellControl.Services
             double bestScore = double.NegativeInfinity;
             double bestSlug  = opt.SlugMin_kgpm3;
             double bestKill  = opt.KillMin_kgpm3;
-            double bestDump  = 0, bestTopUp = 0, bestWet = 0, bestAvgSabp = 0, bestMaxSabp = 0, bestEcd = 0;
+            double bestDump  = 0, bestTopUp = 0, bestWet = 0, bestAvgSabp = 0, bestMaxSabp = 0, bestEcd = 0, bestEndSabp = 0;
             int evals = 0;
 
             double clamp(double x, double lo, double hi) => Math.Max(lo, Math.Min(hi, x));
@@ -453,16 +498,27 @@ namespace JoshWellControl.Services
                     var s = EvaluateForScore(trial, geom, swab);
                     evals++;
 
-                    // Penalties
+                    // Deviations & preferences
                     double esdErr = s.FinalESD_TD_kgpm3 - trial.TargetESDAtBit_kgpm3;
-                    // Soften penalty inside tolerance
+
+                    // Soften penalty inside tolerance band
                     double esdPenalty = Math.Max(0.0, Math.Abs(esdErr) - opt.TargetESD_Tol_kgpm3);
+
+                    // Encourage a reasonable difference between slug and kill densities
+                    double gapShort = Math.Max(0.0, opt.MinSlugKillGap_kgpm3 - (slug - kill));
+
+                    // Slight reward for heavier slug relative to base mud
+                    double slugHeaviness = Math.Max(0.0, slug - opt.BaseRun.BaseMudDensity_kgpm3);
+
                     double score =
-                        + opt.W_Dump_m3    * s.TotalDump_m3
-                        - opt.W_Topup_m3   * s.TotalTopUp_m3
-                        - opt.W_WetFill_m3 * s.TotalWetFill_m3
-                        - opt.W_SABP_kPa   * s.SumSabp_kPa
-                        - opt.W_ESD_kgpm3  * esdPenalty * esdPenalty;
+                        + opt.W_Dump_m3       * s.TotalDump_m3
+                        - opt.W_Topup_m3      * s.TotalTopUp_m3
+                        - opt.W_WetFill_m3    * s.TotalWetFill_m3
+                        - opt.W_SABP_kPa      * s.SumSabp_kPa       // (average SABP)
+                        - opt.W_ESD_kgpm3     * esdPenalty * esdPenalty
+                        - opt.W_EndSABP_kPa   * Math.Abs(s.EndSABP_kPa)
+                        - opt.W_GapPenalty    * gapShort
+                        + opt.W_SlugHeaviness * slugHeaviness;
 
                     if (score > bestScore)
                     {
@@ -475,9 +531,60 @@ namespace JoshWellControl.Services
                         bestAvgSabp = s.SumSabp_kPa;
                         bestMaxSabp = s.MaxSabp_kPa;
                         bestEcd     = s.FinalESD_TD_kgpm3;
+                        bestEndSabp = s.EndSABP_kPa;
                     }
                 }
             }
+            
+            // ----- Optional refinement pass around the coarse best -----
+            if (opt.RefineStep_kgpm3 > 0 &&
+                (opt.RefineStep_kgpm3 < Math.Max(opt.SlugStep_kgpm3, opt.KillStep_kgpm3)))
+            {
+                double sLo = Math.Max(opt.SlugMin_kgpm3, bestSlug - opt.RefineWindow_kgpm3);
+                double sHi = Math.Min(opt.SlugMax_kgpm3, bestSlug + opt.RefineWindow_kgpm3);
+                double kLo = Math.Max(opt.KillMin_kgpm3, bestKill - opt.RefineWindow_kgpm3);
+                double kHi = Math.Min(opt.KillMax_kgpm3, bestKill + opt.RefineWindow_kgpm3);
+
+                for (double slug = sLo; slug <= sHi + 1e-9; slug += Math.Max(0.5, opt.RefineStep_kgpm3))
+                {
+                    for (double kill = kLo; kill <= kHi + 1e-9; kill += Math.Max(0.5, opt.RefineStep_kgpm3))
+                    {
+                        var trial = CopyWithDensities(opt.BaseRun, slug, kill);
+                        var s = EvaluateForScore(trial, geom, swab);
+                        evals++;
+
+                        double esdErr = s.FinalESD_TD_kgpm3 - trial.TargetESDAtBit_kgpm3;
+                        double esdPenalty = Math.Max(0.0, Math.Abs(esdErr) - opt.TargetESD_Tol_kgpm3);
+                        double gapShort = Math.Max(0.0, opt.MinSlugKillGap_kgpm3 - (slug - kill));
+                        double slugHeaviness = Math.Max(0.0, slug - opt.BaseRun.BaseMudDensity_kgpm3);
+
+                        double score =
+                            + opt.W_Dump_m3       * s.TotalDump_m3
+                            - opt.W_Topup_m3      * s.TotalTopUp_m3
+                            - opt.W_WetFill_m3    * s.TotalWetFill_m3
+                            - opt.W_SABP_kPa      * s.SumSabp_kPa
+                            - opt.W_ESD_kgpm3     * esdPenalty * esdPenalty
+                            - opt.W_EndSABP_kPa   * Math.Abs(s.EndSABP_kPa)
+                            - opt.W_GapPenalty    * gapShort
+                            + opt.W_SlugHeaviness * slugHeaviness;
+
+                        if (score > bestScore)
+                        {
+                            bestScore = score;
+                            bestSlug  = slug;
+                            bestKill  = kill;
+                            bestDump  = s.TotalDump_m3;
+                            bestTopUp = s.TotalTopUp_m3;
+                            bestWet   = s.TotalWetFill_m3;
+                            bestAvgSabp = s.SumSabp_kPa;  // average SABP
+                            bestMaxSabp = s.MaxSabp_kPa;
+                            bestEcd     = s.FinalESD_TD_kgpm3;
+                            bestEndSabp = s.EndSABP_kPa;
+                        }
+                    }
+                }
+            }
+            
 
             return new OptimizeReport(
                 BestSlug_kgpm3: bestSlug,
@@ -489,6 +596,7 @@ namespace JoshWellControl.Services
                 AvgSABP_kPa: bestAvgSabp,
                 MaxSABP_kPa: bestMaxSabp,
                 FinalESD_TD_kgpm3: bestEcd,
+                EndSABP_kPa: bestEndSabp,
                 EvalCount: evals
             );
         }
@@ -527,8 +635,9 @@ namespace JoshWellControl.Services
             public double TotalDump_m3;
             public double TotalTopUp_m3;
             public double TotalWetFill_m3;
-            public double SumSabp_kPa;
+            public double SumSabp_kPa;     // averaged after loop
             public double MaxSabp_kPa;
+            public double EndSABP_kPa;     // SABP on final step
             public int    Nsteps;
             public double FinalESD_TD_kgpm3;
         }
@@ -602,7 +711,7 @@ namespace JoshWellControl.Services
                             eccentricityFactor: Math.Max(1.0, input.SwabEccentricity),
                             step_m: Math.Max(0.5, input.SwabStep_m),
                             geom: geom, traj: null, sabpSafety: 1.0);
-                        double swabAssist_kPa = Math.Max(0.0, est.TotalSwab_kPa) * input.SwabAssistFraction;
+                        double swabAssist_kPa = Math.Max(0.0, est.TotalSwab_kPa) * Math.Clamp(input.SwabAssistFraction, 0.0, 1.0);
                         dP = Pstr_bit - (Pann_bit - swabAssist_kPa);
                     }
                 }
@@ -698,10 +807,8 @@ namespace JoshWellControl.Services
                 // --- SABP + ESD snapshot (TD-anchored, include pocket below bit) ---
                 double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 * G * tdTvd / 1000.0; // rename setter clarifies TD
 
-                var rowsAnn = SnapshotStackAboveBit(ann,  bitMD, tvdOfMd, geom);
-                var rowsPok = SnapshotPocketBelowBit(pocket, bitMD, tvdOfMd);
-                var totalsAnn = Sum(rowsAnn);
-                var totalsPok = Sum(rowsPok);
+                var totalsAnn = TotalsAnnulusAboveBitFast(ann, bitMD, tvdOfMd, geom);
+                var totalsPok = TotalsPocketBelowBitFast(pocket, bitMD, tvdOfMd);
 
                 double newSabp = Math.Max(0.0, targetP_TD_kPa - (totalsAnn.DeltaP_kPa + totalsPok.DeltaP_kPa));
                 sabp_kPa = input.HoldSABPOpen ? 0.0 : newSabp;
@@ -715,12 +822,69 @@ namespace JoshWellControl.Services
             }
 
             // finalize
+            score.EndSABP_kPa = sabp_kPa;
             if (score.Nsteps > 0) score.SumSabp_kPa /= score.Nsteps;
             return score;
         }
         #endregion
 
         #region Local helpers (no dependency on NumericalTripModelService internals)
+        private static NumericalTripModelService.LayerTotals TotalsAnnulusAboveBitFast(
+            NumericalTripModelService.Stack ann,
+            double bitMD,
+            Func<double,double> tvdOfMd,
+            IGeometryService geom)
+        {
+            double tvd = 0.0, dP = 0.0; int count = 0;
+            var Ls = ann.DebugLayers;
+            for (int i = 0; i < Ls.Count; i++)
+            {
+                var L = Ls[i];
+                double segTop = Math.Max(0.0, L.TopMD);
+                double segBot = Math.Min(bitMD, L.BottomMD);
+                if (segBot <= segTop + 1e-9) continue;
+                double tvdTop = tvdOfMd(segTop), tvdBot = tvdOfMd(segBot), dTvd = Math.Max(0.0, tvdBot - tvdTop);
+                tvd += dTvd; dP += L.Rho * G * dTvd / 1000.0; count++;
+            }
+            return new NumericalTripModelService.LayerTotals(count, tvd, dP);
+        }
+
+        private static NumericalTripModelService.LayerTotals TotalsStringAboveBitFast(
+            NumericalTripModelService.Stack str,
+            double bitMD,
+            Func<double,double> tvdOfMd,
+            IGeometryService geom)
+        {
+            double tvd = 0.0, dP = 0.0; int count = 0;
+            var Ls = str.DebugLayers;
+            for (int i = 0; i < Ls.Count; i++)
+            {
+                var L = Ls[i];
+                double segTop = Math.Max(0.0, L.TopMD);
+                double segBot = Math.Min(bitMD, L.BottomMD);
+                if (segBot <= segTop + 1e-9) continue;
+                double tvdTop = tvdOfMd(segTop), tvdBot = tvdOfMd(segBot), dTvd = Math.Max(0.0, tvdBot - tvdTop);
+                tvd += dTvd; dP += L.Rho * G * dTvd / 1000.0; count++;
+            }
+            return new NumericalTripModelService.LayerTotals(count, tvd, dP);
+        }
+
+        private static NumericalTripModelService.LayerTotals TotalsPocketBelowBitFast(
+            List<NumericalTripModelService.Layer> pocket,
+            double bitMD,
+            Func<double,double> tvdOfMd)
+        {
+            double tvd = 0.0, dP = 0.0; int count = 0;
+            for (int i = 0; i < pocket.Count; i++)
+            {
+                var L = pocket[i];
+                if (L.BottomMD <= bitMD + 1e-9) continue;
+                double a = Math.Max(L.TopMD, bitMD), b = L.BottomMD; if (b <= a + 1e-9) continue;
+                double tvdTop = tvdOfMd(a), tvdBot = tvdOfMd(b), dTvd = Math.Max(0.0, tvdBot - tvdTop);
+                tvd += dTvd; dP += L.Rho * G * dTvd / 1000.0; count++;
+            }
+            return new NumericalTripModelService.LayerTotals(count, tvd, dP);
+        }
         // ===== Equalize across the bit once (STRING only) =====
         private static void EqualizeAcrossBitOnce_StringOnly(
             NumericalTripModelService.Stack str,
@@ -853,20 +1017,15 @@ namespace JoshWellControl.Services
             double rhoAnn  = aLs[aIdx].Rho;
             if (rhoSlug <= rhoAnn + 1e-6) return false; // nothing to gain
 
-            // Effective orifice flow
-            double dP_Pa = Math.Max(0.0, dP) * 1000.0;
-            double rhoOrif = 0.5 * (rhoSlug + rhoAnn);
-            double q_m3s = Cd * A_bit_m2 * Math.Sqrt(2.0 * dP_Pa / Math.Max(1.0, rhoOrif));
-            if (q_m3s <= 1e-10) return false;
+            // --- Simple volume-based transfer (pit-gain style) ---
+            // We know how much annulus volume we'd like to satisfy this step (need_m3).
+            // Move as much heavy string fluid as available near the bit, up to that volume.
 
-            // Local areas from geometry
+            // Local cross-sectional areas at the bit (used only for MD↔volume conversion).
             double A_str = ApproxStringArea_m2(geom, bitMD);
+            double A_ann = ApproxAnnulusArea_m2(geom, bitMD);
 
-            // Flow-limited length in this step
-            double L_flow = (q_m3s * dt_s) / Math.Max(1e-8, A_str);
-            if (L_flow <= 1e-3) return false;
-
-            // Available heavy length contiguous above the bit (may span multiple layers)
+            // Available contiguous heavy length directly above the bit in the string.
             double availLen = 0.0;
             double cursorTop = bitMD;
             for (int i = sIdx; i >= 0; i--)
@@ -879,37 +1038,48 @@ namespace JoshWellControl.Services
                 cursorTop = segTop;
                 if (cursorTop <= 0.0 + 1e-9) break;
             }
-            if (availLen <= 1e-6) return false;
+            if (availLen <= 1e-9) return false;
 
-            double dTVD_per_m = Math.Max(1e-4, tvdOfMd(bitMD) - tvdOfMd(Math.Max(0.0, bitMD - 1.0)));
-            double neededDrop_kPa = Math.Max(0.0, dP - reseat_kPa);
-            double h_needed_m = (neededDrop_kPa * 1000.0) / Math.Max(1.0, (rhoSlug - rhoAnn) * G);
-            double L_hydro = h_needed_m / dTVD_per_m;
+            // Max volume we can source from the heavy band near the bit (more accurate than A_str*len if geometry varies).
+            double availVol_str = geom.VolumeInString_m3(Math.Max(0.0, bitMD - availLen), bitMD);
 
-            double L_avail = Math.Max(1e-3, availLen * Math.Clamp(maxFracAvail, 0.05, 1.0));
-            double L_dump  = Math.Max(0.0, Math.Min(L_flow, Math.Min(L_avail, L_hydro)));
-            if (L_dump <= 1e-3) return false;
+            // Target volume to move from string to annulus is whatever we still "need" this step, capped by availability.
+            double targetVol_m3 = Math.Max(0.0, Math.Min(need_m3, availVol_str));
+            if (targetVol_m3 <= 1e-12) return false;
 
-            var take = NumericalTripModelService.StackOps.TakeBottomMassByLen(stringStack, sideAnnulus:false, lenReq:L_dump, geom:geom);
-            if (take.len <= 1e-6) return false;
+            // Convert target volume to an MD length to remove from the string near the bit.
+            // Use local area as an efficient approximation (exact length is refined by TakeBottomMassByLen).
+            double L_str_req = targetVol_m3 / Math.Max(1e-8, A_str);
+            L_str_req = Math.Min(L_str_req, availLen);
 
-            double fromMD = bitMD - take.len;
-            NumericalTripModelService.StackOps.SplitAt(annulusStack, fromMD);
+            // Actually remove that band from the string (returns the precise volume removed).
+            var take = NumericalTripModelService.StackOps.TakeBottomMassByLen(stringStack, sideAnnulus:false, lenReq:L_str_req, geom:geom);
+            if (take.len <= 1e-9 || take.vol <= 1e-12) return false;
+
+            // The exact volume we pulled from the string is what we will paint into the annulus.
+            double movedVol_m3 = take.vol;
+
+            // Convert that volume to an MD interval in the annulus at the bit.
+            double L_ann = movedVol_m3 / Math.Max(1e-8, A_ann);
+            double annFromMD = Math.Max(0.0, bitMD - L_ann);
+
+            NumericalTripModelService.StackOps.SplitAt(annulusStack, annFromMD);
             NumericalTripModelService.StackOps.SplitAt(annulusStack, bitMD);
-            NumericalTripModelService.StackOps.PaintInterval(annulusStack, fromMD, bitMD, rhoSlug);
+            NumericalTripModelService.StackOps.PaintInterval(annulusStack, annFromMD, bitMD, rhoSlug);
             annulusStack.EnsureInvariants(bitMD);
+
             // Re-anchor string bottom at the bit after removing a near-bit band.
             // Important: do NOT call EnsureInvariants on the string here; we want to preserve
             // the "air growth" at the top rather than stretching layers back to MD=0.
             stringStack.AdjustBit(bitMD);
 
-            dumpLen_m  = take.len;
-            dumpVol_m3 = take.vol;
-            
+            dumpLen_m  = L_ann;         // report the annulus interval length painted
+            dumpVol_m3 = movedVol_m3;   // exact volume transferred
+
             stringStack.AddAirFromSurface(dumpVol_m3, bitMD, geom);
 
             // Pulse pushes fluid up → reduce surface top-up requirement
-            need_m3 -= take.vol;
+            need_m3 -= movedVol_m3;
             return true;
         }
 

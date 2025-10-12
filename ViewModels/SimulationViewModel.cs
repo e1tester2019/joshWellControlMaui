@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using JoshWellControl.Models;
 using JoshWellControl.Services;
+using System.Diagnostics;
 
 namespace JoshWellControl.ViewModels;
 
@@ -18,6 +19,8 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 	[ObservableProperty] private ObservableCollection<TripStepRowVM> debugSteps = new();
 	[ObservableProperty] private bool canRun = true;
 	[ObservableProperty] private string validationMessage = "";
+
+	private static void Log(string msg) => Debug.WriteLine($"[SimVM] {DateTime.Now:HH:mm:ss.fff} {msg}");
 
 	private readonly INumericalTripModelService _engine;
 	private readonly TrajectoryService _trajectory;
@@ -51,6 +54,7 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 	[RelayCommand(CanExecute = nameof(CanRun))]
 	private void Run()
 	{
+		Log("Run() — starting NumericalTripModelService.Run()");
 		// var inputs = BuildInputs();
 		// var (ok, msg) = _engine.ValidateInputs(inputs);
 		// if (!ok) { ValidationMessage = msg; return; }
@@ -84,6 +88,12 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 		}, geom);
 
 		Steps = new ObservableCollection<TripStep>(results);
+		Log($"Run() — produced {results.Count} steps.");
+		if (results.Count > 0)
+		{
+			var last = results[^1];
+			Log($"Run() — end: BitTVD={last.BitTVD_m:F0} m, SABP={last.SABP_kPa:F0} kPa, ESD@TD={last.ESDatTD_kgpm3:F1} kg/m³, ESD@Bit={last.ESDatBit_kgpm3:F1} kg/m³");
+		}
 
 		// Build once, off-UI (or on UI, but in memory first)
 		var vmList = new List<TripStepRowVM>(results.Count);
@@ -109,6 +119,7 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 	[RelayCommand(CanExecute = nameof(CanRun))]
 	private void RunSlugPulseSim()
 	{
+		Log("RunSlugPulseSim() — starting");
 		var surveys = State.Surveys;
 		_trajectory.SetSurveys(surveys);
 		var geom = new GeometryService(State.DrillString, State.Annulus); // fresh snapshot
@@ -128,6 +139,8 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 		var step_m = State.Settings.Step_m;
 
 		var crack_kPa = State.Settings.CrackFloatsPressure_kPa;
+
+		Log($"Sim inputs: step={step_m} m, SABP0={initialSabp:F0} kPa, base={baseRho:F0}, slug={slugRho:F0}@{slugTopMd:F0}m V={slugVol:F2} m³, kill={killRho:F0} (fixed={fixedKillVol:F2} m³, switchBase={switchToBaseAfterFixed}), crack={crack_kPa:F0} kPa");
 
 		var runner = new SlugPulseTripService();
 		var results = runner.Run(new SlugPulseTripService.Input
@@ -154,10 +167,22 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 			MaxDumpFracPerStep = 0.5,
 			SkipSlugEqualizationInSimulation = false,
 			HoldSABPOpen = false,
-			UseSwabAssistOnCrack = true
+			UseSwabAssistOnCrack = true,
+			// NEW (optional)
+			EmitSnapshots = false, // keep on for UI
+			EmitDebugKVs = false, // keep on for UI
+			SwabEveryNSteps = 1 // 1 = every step (or 5/10 to lighten CPU)
 		}, geom);
 
 		Steps = new ObservableCollection<TripStep>(results);
+		Log($"RunSlugPulseSim() — produced {results.Count} steps.");
+		if (results.Count > 0)
+		{
+			var first = results[0];
+			var last  = results[^1];
+			Log($"Start: BitMD={first.BitMD_m:F0} m, BitTVD={first.BitTVD_m:F0} m");
+			Log($"End:   BitMD={last.BitMD_m:F0} m, BitTVD={last.BitTVD_m:F0} m, SABP={last.SABP_kPa:F0} kPa, ESD@TD={last.ESDatTD_kgpm3:F1} kg/m³, BackfillRemain={last.BackfillRemaining_m3:F2} m³");
+		}
 
 		// Build once, off-UI (or on UI, but in memory first)
 		var vmList = new List<TripStepRowVM>(results.Count);
@@ -182,6 +207,7 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 	[RelayCommand(CanExecute = nameof(CanRun))]
 	private void RunSlugPulseOptimize()
 	{
+		Log("RunSlugPulseOptimize() — starting");
 		var surveys = State.Surveys;
 		_trajectory.SetSurveys(surveys);
 		var geom = new GeometryService(State.DrillString, State.Annulus);
@@ -192,6 +218,7 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 			StartBitMD_m = State.Settings.StartMD_m,
 			EndMD_m = State.Settings.EndMD_m,
 			ShoeTvd_m = _trajectory.TvdFromMd(State.DrillString.Max(x => x.ToMD_m)),
+
 			BaseMudDensity_kgpm3 = State.Settings.BaseMudDensity_kgpm3,
 
 			SlugDensity_kgpm3 = State.Slug.Density_kgpm3,
@@ -205,66 +232,340 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 			TargetESDAtBit_kgpm3 = State.Settings.PorePressurePlusOverKill_kgpm3,
 			InitialSABP_kPa = State.Settings.InitialSABP_kPa,
 
-			Step_m = State.Settings.Step_m,
+			Step_m = Math.Clamp(State.Settings.Step_m, 10, 25),
 			HoistSpeed_m_per_min = 10,
 
 			CrackFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa,
-			ReseatFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa * 0.6,
+			ReseatFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa * 0.1,
 			BitFlowArea_m2 = 2.5e-4,
 			BitDischargeCoeff = 0.62,
-			MaxDumpFracPerStep = 1.0,
+			MaxDumpFracPerStep = 0.25,
 
 			SkipSlugEqualizationInSimulation = false,
-			HoldSABPOpen = false,
-			UseSwabAssistOnCrack = true
+			HoldSABPOpen = true,
+			UseSwabAssistOnCrack = false,
+
+			// NEW (recommended for optimizer)
+			EmitSnapshots = false, // speed
+			EmitDebugKVs = false, // speed
+			SwabEveryNSteps = 0 // disable swab calc in scoring pass
 		};
+		Log($"BaseRun: step={baseInput.Step_m} m, HoldSABPOpen={baseInput.HoldSABPOpen}, SABP0={baseInput.InitialSABP_kPa:F0} kPa, base={baseInput.BaseMudDensity_kgpm3:F0}, slug0={baseInput.SlugDensity_kgpm3:F0}, kill0={baseInput.BackfillDensity_kgpm3:F0}, crack={baseInput.CrackFloatPressure_kPa:F0} kPa");
 
 		var opt = new SlugPulseTripService.OptimizeInput
 		{
 			BaseRun = baseInput,
-
-			// pick sensible ranges around current picks
-			SlugMin_kgpm3 = Math.Max(State.Settings.BaseMudDensity_kgpm3 + 50, baseInput.SlugDensity_kgpm3 - 100),
-			SlugMax_kgpm3 = 2200,
+			SlugMin_kgpm3 = Math.Max(State.Settings.BaseMudDensity_kgpm3 + 25, baseInput.SlugDensity_kgpm3 - 150),
+			SlugMax_kgpm3 = Math.Min(2300, baseInput.SlugDensity_kgpm3 + 150),
 			SlugStep_kgpm3 = 5,
-
-			KillMin_kgpm3 = Math.Max(State.Settings.BaseMudDensity_kgpm3, baseInput.BackfillDensity_kgpm3 - 80),
-			KillMax_kgpm3 = baseInput.BackfillDensity_kgpm3 + 80,
+			KillMin_kgpm3 = Math.Max(State.Settings.BaseMudDensity_kgpm3, baseInput.BackfillDensity_kgpm3 - 150),
+			KillMax_kgpm3 = Math.Min(2300, baseInput.BackfillDensity_kgpm3 + 150),
 			KillStep_kgpm3 = 5,
+			TargetESD_Tol_kgpm3 = 0.25,
 
-			TargetESD_Tol_kgpm3 = 1,
-
-			// scoring tastes (tune later)
-			W_Dump_m3 = 1.0, // prefer more slug dumped to annulus
-			W_Topup_m3 = 1.0, // dislike topping up
-			W_WetFill_m3 = 1.5, // especially dislike wet-pipe topup
-			W_SABP_kPa = 0.02, // prefer lower SABP on average
-			W_ESD_kgpm3 = 500.0 // penalize being off target ESD
+			// weights (tune to taste)
+			W_Dump_m3 = 1.0,
+			W_Topup_m3 = 1.0,
+			W_WetFill_m3 = 1.5,
+			W_SABP_kPa = 0.02,
+			W_ESD_kgpm3 = 500.0
 		};
+		Log($"Search: Slug=[{opt.SlugMin_kgpm3:F0}..{opt.SlugMax_kgpm3:F0}]@{opt.SlugStep_kgpm3:F0}, Kill=[{opt.KillMin_kgpm3:F0}..{opt.KillMax_kgpm3:F0}]@{opt.KillStep_kgpm3:F0}, Tol={opt.TargetESD_Tol_kgpm3:F2}");
 
 		var svc = new SlugPulseTripService();
-		var (report, bestRun) = svc.OptimizeThenRun(opt, geom);
+		var (report, bestRun) =
+			svc.OptimizeThenRun(opt, geom); // re-runs best with snapshots on by default (your UI run can do that)
+		Log("Optimize finished.");
+		Log($"Best: slug={report.BestSlug_kgpm3:F0} kg/m³, kill={report.BestKill_kgpm3:F0} kg/m³, dump={report.TotalDump_m3:F2} m³, wet={report.TotalWetFill_m3:F2} m³, avg SABP={report.AvgSABP_kPa:F0} kPa, TD ESD={report.FinalESD_TD_kgpm3:F1} kg/m³, steps={bestRun.Count}");
+		if (bestRun.Count > 0)
+		{
+			var last = bestRun[^1];
+			Log($"Best run end: BitTVD={last.BitTVD_m:F0} m, SABP={last.SABP_kPa:F0} kPa, ESD@TD={last.ESDatTD_kgpm3:F1} kg/m³, BackfillRemain={last.BackfillRemaining_m3:F2} m³");
+		}
+		
+		Log("Re-running winner with SABP control (HoldSABPOpen=false) + full snapshots...");
 
-		// Apply the winning densities to UI state (optional)
-		State.Slug.Density_kgpm3 = report.BestSlug_kgpm3;
-		State.Backfill.BackfillDensity_kgpm3 = report.BestKill_kgpm3;
+        // Build a presentation-ready input (we may tweak BackfillDensity below after a trim pass)
+        var finalInput = new SlugPulseTripService.Input
+        {
+            // geometry & mapping
+            TvdOfMd = baseInput.TvdOfMd,
+            StartBitMD_m = baseInput.StartBitMD_m,
+            EndMD_m = baseInput.EndMD_m,
+            ShoeTvd_m = baseInput.ShoeTvd_m,
 
-		// Show the optimized run
-		Steps = new ObservableCollection<TripStep>(bestRun);
+            // fluids
+            BaseMudDensity_kgpm3 = baseInput.BaseMudDensity_kgpm3,
+            SlugDensity_kgpm3 = report.BestSlug_kgpm3,          // <-- winner
+            SlugPlaceAtMD_m = baseInput.SlugPlaceAtMD_m,
+            SlugTotalVolume_m3 = baseInput.SlugTotalVolume_m3,
+            BackfillDensity_kgpm3 = report.BestKill_kgpm3,      // <-- will be trimmed below
+            FixedBackfillVolume_m3 = baseInput.FixedBackfillVolume_m3,
+            SwitchToBaseAfterFixed = baseInput.SwitchToBaseAfterFixed,
 
-		// (Optional) a quick summary string for the UI
-		ValidationMessage = $"Best slug={report.BestSlug_kgpm3:F0} kg/m³, " +
-		                   $"kill={report.BestKill_kgpm3:F0} kg/m³, " +
-		                   $"dump={report.TotalDump_m3:F2} m³, " +
-		                   $"wet={report.TotalWetFill_m3:F2} m³, " +
-		                   $"avg SABP={report.AvgSABP_kPa:F0} kPa, " +
-		                   $"TD ESD={report.FinalESD_TD_kgpm3:F0} kg/m³";
+            // control targets
+            TargetESDAtBit_kgpm3 = baseInput.TargetESDAtBit_kgpm3,
+            InitialSABP_kPa = baseInput.InitialSABP_kPa,
 
-		// If you also keep DebugSteps (row VMs) like in your RunSlugPulseSim():
-		var vmList = new List<TripStepRowVM>(bestRun.Count);
-		for (int i = 0; i < bestRun.Count; i++) vmList.Add(new TripStepRowVM(bestRun[i]));
-		DebugSteps = new ObservableCollection<TripStepRowVM>(vmList);
-		OnPropertyChanged(nameof(DebugSteps));
+            // stepping & dynamics for the **final** presentation run
+            Step_m = State.Settings.Step_m,                     // use the UI step for display
+            HoistSpeed_m_per_min = baseInput.HoistSpeed_m_per_min,
+            CrackFloatPressure_kPa = baseInput.CrackFloatPressure_kPa,
+            ReseatFloatPressure_kPa = baseInput.ReseatFloatPressure_kPa,
+            BitFlowArea_m2 = baseInput.BitFlowArea_m2,
+            BitDischargeCoeff = baseInput.BitDischargeCoeff,
+            MaxDumpFracPerStep = baseInput.MaxDumpFracPerStep,
+
+            // behavior toggles
+            SkipSlugEqualizationInSimulation = baseInput.SkipSlugEqualizationInSimulation,
+            HoldSABPOpen = false,                               // <-- IMPORTANT: let SABP do its job
+            UseSwabAssistOnCrack = baseInput.UseSwabAssistOnCrack,
+
+            // visuals/diagnostics on for this final run
+            EmitSnapshots = true,
+            EmitDebugKVs = true,
+            SwabEveryNSteps = 1
+        };
+
+        // ---- fast helper to evaluate a given kill density (no snapshots, coarser step) ----
+        List<TripStep> RunOnce(double kill, bool fast)
+        {
+            var input = new SlugPulseTripService.Input
+            {
+                // geometry & mapping
+                TvdOfMd = finalInput.TvdOfMd,
+                StartBitMD_m = finalInput.StartBitMD_m,
+                EndMD_m = finalInput.EndMD_m,
+                ShoeTvd_m = finalInput.ShoeTvd_m,
+
+                // fluids (slug fixed; kill varied)
+                BaseMudDensity_kgpm3 = finalInput.BaseMudDensity_kgpm3,
+                SlugDensity_kgpm3 = finalInput.SlugDensity_kgpm3,
+                SlugPlaceAtMD_m = finalInput.SlugPlaceAtMD_m,
+                SlugTotalVolume_m3 = finalInput.SlugTotalVolume_m3,
+                BackfillDensity_kgpm3 = kill,
+                FixedBackfillVolume_m3 = finalInput.FixedBackfillVolume_m3,
+                SwitchToBaseAfterFixed = finalInput.SwitchToBaseAfterFixed,
+
+                // control targets
+                TargetESDAtBit_kgpm3 = finalInput.TargetESDAtBit_kgpm3,
+                InitialSABP_kPa = finalInput.InitialSABP_kPa,
+
+                // dynamics (faster if requested)
+                Step_m = fast ? Math.Clamp(State.Settings.Step_m, 10, 25) : State.Settings.Step_m,
+                HoistSpeed_m_per_min = finalInput.HoistSpeed_m_per_min,
+                CrackFloatPressure_kPa = finalInput.CrackFloatPressure_kPa,
+                ReseatFloatPressure_kPa = finalInput.ReseatFloatPressure_kPa,
+                BitFlowArea_m2 = finalInput.BitFlowArea_m2,
+                BitDischargeCoeff = finalInput.BitDischargeCoeff,
+                MaxDumpFracPerStep = finalInput.MaxDumpFracPerStep,
+
+                // behavior toggles
+                SkipSlugEqualizationInSimulation = finalInput.SkipSlugEqualizationInSimulation,
+                HoldSABPOpen = false,
+                UseSwabAssistOnCrack = finalInput.UseSwabAssistOnCrack,
+
+                // visuals
+                EmitSnapshots = !fast,
+                EmitDebugKVs = !fast,
+                SwabEveryNSteps = fast ? 0 : 1
+            };
+            return svc.Run(input, geom);
+        }
+
+        // ---- bisection on kill density to target ~0 kPa final SABP ----
+        double tolSabp = 10.0;   // acceptable residual at surface
+        int maxIter = 12;
+        double baseKill = report.BestKill_kgpm3;
+        double kLo = Math.Max(finalInput.BaseMudDensity_kgpm3, baseKill - 40);
+        double kHi = Math.Min(2300, baseKill + 40);
+
+        var runLo = RunOnce(kLo, fast: true);
+        var runHi = RunOnce(kHi, fast: true);
+        double sLo = runLo[^1].SABP_kPa;
+        double sHi = runHi[^1].SABP_kPa;
+
+        if (Math.Sign(sLo) == Math.Sign(sHi))
+        {
+            // expand the bracket once
+            kLo = Math.Max(finalInput.BaseMudDensity_kgpm3, baseKill - 80);
+            kHi = Math.Min(2300, baseKill + 80);
+            runLo = RunOnce(kLo, fast: true);
+            runHi = RunOnce(kHi, fast: true);
+            sLo = runLo[^1].SABP_kPa;
+            sHi = runHi[^1].SABP_kPa;
+        }
+
+        List<TripStep> trimmedRun = null;
+        double bestKill = baseKill;
+
+        if (Math.Sign(sLo) != Math.Sign(sHi))
+        {
+            for (int it = 0; it < maxIter; it++)
+            {
+                double kMid = 0.5 * (kLo + kHi);
+                var runMid = RunOnce(kMid, fast: true);
+                double sMid = runMid[^1].SABP_kPa;
+                Log($"Kill trim it={it}: kLo={kLo:F1} ({sLo:F1} kPa), kMid={kMid:F1} ({sMid:F1} kPa), kHi={kHi:F1} ({sHi:F1} kPa)");
+
+                if (Math.Abs(sMid) <= tolSabp)
+                {
+                    bestKill = kMid;
+                    trimmedRun = runMid;
+                    break;
+                }
+
+                if (Math.Sign(sMid) == Math.Sign(sLo)) { kLo = kMid; sLo = sMid; runLo = runMid; }
+                else { kHi = kMid; sHi = sMid; runHi = runMid; }
+
+                // track current best end
+                bestKill = Math.Abs(sLo) < Math.Abs(sHi) ? kLo : kHi;
+                trimmedRun = Math.Abs(sLo) < Math.Abs(sHi) ? runLo : runHi;
+            }
+        }
+        else
+        {
+            // no straddle: take the end with smaller |SABP|
+            if (Math.Abs(sLo) <= Math.Abs(sHi)) { bestKill = kLo; trimmedRun = runLo; }
+            else { bestKill = kHi; trimmedRun = runHi; }
+            Log("Kill trim: bracket did not straddle 0; using end with smaller |SABP|.");
+        }
+
+        // Final presentation run with bestKill
+        finalInput.BackfillDensity_kgpm3 = bestKill;
+        finalInput.Step_m = State.Settings.Step_m;
+        finalInput.EmitSnapshots = true;
+        finalInput.EmitDebugKVs = true;
+        finalInput.SwabEveryNSteps = 1;
+
+        var finalResults = svc.Run(finalInput, geom);
+        Log($"Final rerun (after trim): steps={finalResults.Count}, last SABP={finalResults[^1].SABP_kPa:F0} kPa, ESD@TD={finalResults[^1].ESDatTD_kgpm3:F1} kg/m³, bestKill={bestKill:F1} kg/m³");
+
+        // Apply winners to state (for UI)
+        State.Slug.Density_kgpm3 = report.BestSlug_kgpm3;
+        State.Backfill.BackfillDensity_kgpm3 = bestKill;
+
+        // Show the optimized run
+        Steps = new ObservableCollection<TripStep>(finalResults);
+
+        // (Optional) a quick summary string for the UI
+        ValidationMessage = $"Best slug={report.BestSlug_kgpm3:F0} kg/m³, " +
+                            $"kill={bestKill:F0} kg/m³ (trimmed), " +
+                            $"dump={report.TotalDump_m3:F2} m³, " +
+                            $"wet={report.TotalWetFill_m3:F2} m³, " +
+                            $"avg SABP={report.AvgSABP_kPa:F0} kPa, " +
+                            $"TD ESD={report.FinalESD_TD_kgpm3:F0} kg/m³";
+
+        // Rebuild the debug rows for the UI
+        var vmListFinal = new List<TripStepRowVM>(finalResults.Count);
+        for (int i = 0; i < finalResults.Count; i++) vmListFinal.Add(new TripStepRowVM(finalResults[i]));
+        DebugSteps = new ObservableCollection<TripStepRowVM>(vmListFinal);
+        OnPropertyChanged(nameof(DebugSteps));
+	}
+
+	[RelayCommand(CanExecute = nameof(CanRun))]
+	private void RunBaseFirstTripService()
+	{
+	    Log("RunBaseFirstTripService() — starting (base-first backfill)");
+
+	    var surveys = State.Surveys;
+	    _trajectory.SetSurveys(surveys);
+	    var geom = new GeometryService(State.DrillString, State.Annulus);
+
+	    var startBit = State.Settings.StartMD_m;
+	    var endBit = State.Settings.EndMD_m;
+	    var shoeTvd = _trajectory.TvdFromMd(State.DrillString.Max(x => x.ToMD_m));
+
+	    var input = new BaseFirstTripService.Input
+	    {
+	        // geometry & stepping
+	        TvdOfMd = md => _trajectory.TvdFromMd(md),
+	        StartBitMD_m = startBit,
+	        EndMD_m = endBit,
+	        ShoeTvd_m = shoeTvd,
+	        Step_m = State.Settings.Step_m,
+
+	        // fluids
+	        BaseMudDensity_kgpm3 = State.Settings.BaseMudDensity_kgpm3,
+	        SlugDensity_kgpm3 = State.Slug.Density_kgpm3,
+	        SlugPlaceAtMD_m = State.Slug.PlaceAtMD_m,
+	        SlugTotalVolume_m3 = State.Slug.TotalVolume_m3,
+	        BackfillDensity_kgpm3 = State.Backfill.BackfillDensity_kgpm3,
+	        FixedBackfillVolume_m3 = State.Backfill.FixedVolume_m3,
+	        SwitchToBaseAfterFixed = State.Backfill.SwitchToBaseAfterFixed,
+
+	        // control
+	        TargetESDAtBit_kgpm3 = State.Settings.PorePressurePlusOverKill_kgpm3,
+	        InitialSABP_kPa = State.Settings.InitialSABP_kPa,
+
+	        // float thresholds
+	        CrackFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa,
+	        ReseatFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa * 0.1,
+
+	        // equalization config
+	        SkipSlugEqualizationInSimulation = !State.Settings.UsePredictedPillDrop,
+	        MeasuredPitGainAtStart_m3 = State.Settings.UserPitGainFromSlug,
+
+	        // strategy: base-first then kill
+	        BaseFirstUntilSlugDepth = true,
+	        SwitchToKillAtMD_m = State.Settings.StartMD_m,
+	    };
+
+	    var svc = new BaseFirstTripService();
+
+	    var opt = new BaseFirstTripService.OptimizeInput
+	    {
+		    BaseRun = input,                 // your existing Input
+
+		    // choose ranges/step so you get >1 combination
+		    SlugMin_kgpm3 = 1775,
+		    SlugMax_kgpm3 = 1825,
+		    SlugStep_kgpm3 = 1,
+
+		    KillMin_kgpm3 = 1500,
+		    KillMax_kgpm3 = 1700,
+		    KillStep_kgpm3 = 1,
+
+		    TargetESD_Tol_kgpm3 = 1.0,      // optional (default 1.0)
+		    W_Dump_m3 = 1.0,                 // scoring weights (keep defaults or tune)
+		    W_Topup_m3 = 1.0,
+		    W_WetFill_m3 = 1.5,
+		    W_SABP_kPa = 0.02,
+		    W_ESD_kgpm3 = 500.0,
+	    };
+
+		// optional: progress callback
+	    IProgress<BaseFirstTripService.OptimizationProgress>? progress = new Progress<BaseFirstTripService.OptimizationProgress>(p =>
+	    {
+		    Console.WriteLine($"Tested {p.Tested}/{p.Total}. Best so far: slug={p.BestSlug_kgpm3:F0}, kill={p.BestKill_kgpm3:F0}, score={p.BestScore?.ToString("F2") ?? "∞"}");
+	    });
+
+	    var (report, bestRun) = svc.OptimizeThenRun(opt, geom, progress);
+	    var results = bestRun;                 // ← this replaces the old `steps`
+
+	    // Build row VMs for the UI grid
+	    var vmList = new List<TripStepRowVM>(results.Count);
+	    for (int i = 0; i < results.Count; i++)
+	    {
+	        try { vmList.Add(new TripStepRowVM(results[i])); }
+	        catch (Exception ex)
+	        {
+	            System.Diagnostics.Debug.WriteLine($"VM build failed at index {i}: {ex}");
+	            throw;
+	        }
+	    }
+	    Steps = new ObservableCollection<TripStep>(results);
+	    
+	    ValidationMessage = $"Best slug={report.BestSlug_kgpm3:F0} kg/m³, " +
+	                        $"kill={report.BestKill_kgpm3:F0} kg/m³ (trimmed), " +
+	                        $"dump={report.TotalDump_m3:F2} m³, " +
+	                        $"wet={report.TotalWetFill_m3:F2} m³, " +
+	                        $"avg SABP={report.AvgSABP_kPa:F0} kPa, " +
+	                        $"TD ESD={report.FinalESD_TD_kgpm3:F0} kg/m³";
+
+
+	    DebugSteps = new ObservableCollection<TripStepRowVM>(vmList);
+	    OnPropertyChanged(nameof(DebugSteps));
 	}
 
 	private static double PipeDispFromSections(

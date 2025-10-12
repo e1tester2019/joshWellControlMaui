@@ -46,10 +46,10 @@ namespace JoshWellControl.Views
         static readonly Color LabelColor   = new(0.88f, 0.88f, 0.90f, 1f);
         static readonly Color LegendText   = new(0.78f, 0.78f, 0.82f, 0.90f);
 
-        static readonly Color MudLight     = new(0.10f, 0.65f, 0.85f, 1f);
-        static readonly Color MudDark      = new(0.05f, 0.30f, 0.55f, 1f);
-        static readonly Color PocketLight  = new(0.10f, 0.65f, 0.85f, 1f);
-        static readonly Color PocketDark   = new(0.05f, 0.30f, 0.55f, 1f);
+        static readonly Color MudLight     = new(0.82f, 0.93f, 1.00f, 1f); // very light cyan
+        static readonly Color MudDark      = new(0.02f, 0.12f, 0.28f, 1f); // deep navy
+        static readonly Color PocketLight  = new(0.90f, 0.78f, 1.00f, 1f); // light lavender
+        static readonly Color PocketDark   = new(0.28f, 0.00f, 0.38f, 1f); // dark purple
         static readonly Color Steel        = new(0.05f, 0.15f, 0.22f, 0.55f);
 
         static Color Lerp(Color a, Color b, double t)
