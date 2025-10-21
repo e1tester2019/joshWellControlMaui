@@ -41,6 +41,9 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 	[ObservableProperty] private double userPitGainFromSlug = 0.0;
 	
 	[ObservableProperty] private bool showPillDropOverrideVolume = false;
+
+	[ObservableProperty] private double switchToKillMudAtMD;
+	[ObservableProperty] private double switchToBaseMudAtMD;
 	
 	private readonly TrajectoryService _trajectoryService;
 
@@ -144,6 +147,8 @@ public sealed partial class TripPlanViewModel : StateBackedViewModel
 		State.Backfill.SwitchToBaseAfterFixed = SwitchToBaseAfterFixed;
 		State.Settings.UsePredictedPillDrop = UsePredictedPillDrop;
 		State.Settings.UserPitGainFromSlug = UserPitGainFromSlug;
+		State.Backfill.SwitchToKillAtMD_m = SwitchToKillMudAtMD;
+		State.Backfill.SwitchBackToBaseAtMD_m = SwitchToBaseMudAtMD;
 
 		State.Settings.StartMD_m = StartMD_m;
 		State.Settings.EndMD_m = EndMD_m;
