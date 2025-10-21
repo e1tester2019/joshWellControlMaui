@@ -719,7 +719,7 @@ namespace JoshWellControl.Services
 			// Track slug for UI/debug (optional)
 			var slug0 = FindSlugSpan(stringStack.DebugLayers, input.SlugDensity_kgpm3);
 
-			double backfillRemaining = Math.Max(0, input.FixedBackfillVolume_m3);
+			double backfillRemaining = input.FixedBackfillVolume_m3;
 			var results = new List<TripStep>(capacity: (int)Math.Ceiling((bitMD - input.EndMD_m) / step) + 8);
 
 			var pocketLayers = new List<Layer>();

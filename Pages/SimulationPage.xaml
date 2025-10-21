@@ -17,16 +17,11 @@
 	</ContentPage.Resources>
 
 	<ContentPage.ToolbarItems>
-		<ToolbarItem Text="Validate" Priority="0" Order="Primary"
-		             Command="{Binding 	RunBaseFirstTripServiceCommand}" />
 		<ToolbarItem Text="Export JSON" Priority="0" Order="Primary"
 		             Command="{Binding ExportJsonCommand}"
 		             IsEnabled="{Binding CanExport}" />
 		<ToolbarItem Text="Run Continuous Drain Model" Priority="1" Order="Primary"
 		             Command="{Binding RunCommand}"
-		             IsEnabled="{Binding CanRun}" />
-		<ToolbarItem Text="Run Slug Model" Priority="1" Order="Primary"
-		             Command="{Binding RunSlugPulseSimCommand}"
 		             IsEnabled="{Binding CanRun}" />
 		<ToolbarItem Text="Clear" Priority="2" Order="Secondary"
 		             Command="{Binding ClearCommand}" />
