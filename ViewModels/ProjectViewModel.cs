@@ -1,13 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.Messaging;
-using JoshWellControl.Helpers;
 using JoshWellControl.Models;
 using JoshWellControl.Services;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Maui.Controls;
 
 namespace JoshWellControl.ViewModels;
 
@@ -34,6 +30,7 @@ public sealed class ProjectViewModel : StateBackedViewModel
 		SurveysViewModel surveys,
 		TripPlanViewModel tripPlan, // inject from DI (singleton)
 		SimulationViewModel simulation,
+		WindowViewModel window,
 		IMessenger? bus = null)
 		: base(state, storage, bus)
 	{
@@ -42,6 +39,7 @@ public sealed class ProjectViewModel : StateBackedViewModel
 		Surveys = surveys;
 		TripPlan = tripPlan;
 		Simulation = simulation;
+		Window = window;
 
 		numericalTripModelService = engine;
 		trajectoryService = traj;
@@ -57,6 +55,7 @@ public sealed class ProjectViewModel : StateBackedViewModel
 		Annulus.LoadFromState();
 		Surveys.LoadFromState();
 		TripPlan.LoadFromState();
+		Window.LoadFromState();
 		// Simulation usually doesn’t mirror state until Run
 	}
 
@@ -85,7 +84,7 @@ public sealed class ProjectViewModel : StateBackedViewModel
 		{
 			var rKill = FindBackfillKillDensityByBisection(
             	numericalTripModelService,
-            	Application.Current.MainPage.Handler.MauiContext.Services.GetService<TrajectoryService>(),
+            	trajectoryService,
             	State);
     
             State.Backfill.BackfillDensity_kgpm3 = rKill;
@@ -143,16 +142,9 @@ public sealed class ProjectViewModel : StateBackedViewModel
 			(State.Settings.PorePressurePlusOverKill_kgpm3 - State.Settings.BaseMudDensity_kgpm3) * deepestSurveyTVD *
 			0.00981;
 
-		var _trajectory = Application.Current.MainPage.Handler.MauiContext.Services.GetService<TrajectoryService>();
-		var _engine = Application.Current.MainPage.Handler.MauiContext.Services
-			.GetService<INumericalTripModelService>();
-
-		if (_trajectory != null && _engine != null)
-		{
-			var rhoBase = State.Settings.BaseMudDensity_kgpm3;
-			var rhoKill = FindBackfillKillDensityByBisection(_engine, _trajectory, State, rhoBase);
-			State.Backfill.BackfillDensity_kgpm3 = rhoKill;
-		}
+		var rhoBase = State.Settings.BaseMudDensity_kgpm3;
+		var rhoKill = FindBackfillKillDensityByBisection(numericalTripModelService, trajectoryService, State, rhoBase);
+		State.Backfill.BackfillDensity_kgpm3 = rhoKill;
 
 
 		TripPlan.LoadFromState();
@@ -160,17 +152,22 @@ public sealed class ProjectViewModel : StateBackedViewModel
 
 	private double FindBackfillKillDensityByBisection(
 		INumericalTripModelService engine,
-		TrajectoryService traj,
+		ITrajectoryService traj,
 		ProjectState state,
 		double? rhoMinOpt_kgpm3 = null, // if null, start at base mud
 		double? rhoMaxOpt_kgpm3 = null, // if null, base + 800
 		int maxIter = 60,
 		double tol_kPa = 0.5)
 	{
+		if (state.DrillString.Count == 0 || state.Surveys.Count == 0)
+			return state.Settings.BaseMudDensity_kgpm3;
+
 		// 1) Geometry + TVD mapping built from *current* state
 		var geom = new GeometryService(state.DrillString, state.Annulus);
 		traj.SetSurveys(state.Surveys);
-		Func<double, double> tvdOfMd = md => traj.TvdFromMd(md);
+		var tvdOfMd = traj.TvdOfMd;
+		double shoeMd = state.DrillString.Max(x => x.ToMD_m);
+		double shoeTvd = traj.TvdFromMd(shoeMd);
 
 		// Big "infinite" kill volume so we never run out
 		const double INF_VOL = 1e12;
@@ -181,7 +178,7 @@ public sealed class ProjectViewModel : StateBackedViewModel
 			var input = new NumericalTripModelService.TripInput
 			{
 				TvdOfMd = tvdOfMd,
-				ShoeTvd_m = tvdOfMd(state.DrillString.Max(x => x.ToMD_m)),
+				ShoeTvd_m = shoeTvd,
 
 				StartBitMD_m = state.Settings.StartMD_m,
 				EndMD_m = state.Settings.EndMD_m, // 0 for surface
@@ -306,11 +303,15 @@ public sealed class ProjectViewModel : StateBackedViewModel
 		double maxKill_kgpm3 = 2400, // realistic ceiling
 		bool forceDryPipe = false)
 	{
+		if (State.DrillString.Count == 0 || State.Surveys.Count == 0)
+			return (0, new List<TripStep>());
+
 		// ---- Wiring ----
-		var _trajectory = Application.Current.MainPage.Handler.MauiContext.Services.GetService<TrajectoryService>();
-		if (_trajectory == null) return (0, new List<TripStep>());
-		_trajectory.SetSurveys(State.Surveys);
+		trajectoryService.SetSurveys(State.Surveys);
 		var geom = new GeometryService(State.DrillString, State.Annulus);
+		var tvdOfMd = trajectoryService.TvdOfMd;
+		double shoeMd = State.DrillString.Max(x => x.ToMD_m);
+		double shoeTvd = trajectoryService.TvdFromMd(shoeMd);
 
 		const double INF_VOL = 1e12;
 		const double FORCE_CLOSED = 1e9;
@@ -322,8 +323,8 @@ public sealed class ProjectViewModel : StateBackedViewModel
 
 			var res = numericalTripModelService.Run(new NumericalTripModelService.TripInput
 			{
-				TvdOfMd = md => _trajectory.TvdFromMd(md),
-				ShoeTvd_m = _trajectory.TvdFromMd(State.DrillString.Max(x => x.ToMD_m)),
+				TvdOfMd = tvdOfMd,
+				ShoeTvd_m = shoeTvd,
 
 				StartBitMD_m = State.Settings.StartMD_m,
 				EndMD_m = State.Settings.EndMD_m,

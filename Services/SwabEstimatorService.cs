@@ -173,12 +173,10 @@ namespace JoshWellControl.Services
                 // sample geometry at segment midpoint
                 double mdMid = 0.5 * (md + next);
 
-                // geometry (service returns mm) → convert once
-                double Do_mm    = Math.Max(geom.PipeOD_m(mdMid), 0.001);
-                double Dhole_mm = Math.Max(geom.HoleOD_m(mdMid), Do_mm + 0.10); // ensure hole>pipe by 0.10 mm
-                double Do       = Do_mm / 1000.0;    // m
-                double Dhole    = Dhole_mm / 1000.0; // m
-                double Dh       = Math.Max(Dhole - Do, 1e-6);
+                // geometry already in meters; keep minimum clearance safeguard
+                double Do    = Math.Max(geom.PipeOD_m(mdMid), 0.001);           // m
+                double Dhole = Math.Max(geom.HoleOD_m(mdMid), Do + 0.0001);     // m (≥0.1 mm larger than pipe)
+                double Dh    = Math.Max(Dhole - Do, 1e-6);
 
                 // areas (m^2)
                 double ApipeOD = Math.PI * Do * Do / 4.0;
@@ -283,12 +281,10 @@ namespace JoshWellControl.Services
                     double segLen = md - next; // positive
                     double mdMid = 0.5 * (md + next);
 
-                    // Geometry (mm → m)
-                    double Do_mm    = Math.Max(geom.PipeOD_m(mdMid), 0.001);
-                    double Dhole_mm = Math.Max(geom.HoleOD_m(mdMid), Do_mm + 0.10);
-                    double Do       = Do_mm / 1000.0;
-                    double Dhole    = Dhole_mm / 1000.0;
-                    double Dh       = Math.Max(Dhole - Do, 1e-6);
+                    // Geometry already delivered in meters
+                    double Do    = Math.Max(geom.PipeOD_m(mdMid), 0.001);
+                    double Dhole = Math.Max(geom.HoleOD_m(mdMid), Do + 0.0001);
+                    double Dh    = Math.Max(Dhole - Do, 1e-6);
 
                     double ApipeOD  = Math.PI * Do * Do / 4.0;
                     double Aann     = Math.PI * (Dhole * Dhole - Do * Do) / 4.0;
@@ -379,12 +375,10 @@ namespace JoshWellControl.Services
 
                 double mdMid = 0.5 * (md + next);
 
-                // Geometry: mm -> m
-                double Do_mm    = Math.Max(geom.PipeOD_m(mdMid), 0.001);
-                double Dhole_mm = Math.Max(geom.HoleOD_m(mdMid), Do_mm + 0.10);
-                double Do       = Do_mm / 1000.0;
-                double Dhole    = Dhole_mm / 1000.0;
-                double Dh       = Math.Max(Dhole - Do, 1e-6);
+                // Geometry already reported in meters
+                double Do    = Math.Max(geom.PipeOD_m(mdMid), 0.001);
+                double Dhole = Math.Max(geom.HoleOD_m(mdMid), Do + 0.0001);
+                double Dh    = Math.Max(Dhole - Do, 1e-6);
 
                 double ApipeOD  = Math.PI * Do * Do / 4.0;
                 double Aann     = Math.PI * (Dhole * Dhole - Do * Do) / 4.0;
@@ -466,12 +460,10 @@ namespace JoshWellControl.Services
                     double segLen = md - next;
                     double mdMid = 0.5 * (md + next);
 
-                    // Geometry: mm -> m
-                    double Do_mm    = Math.Max(geom.PipeOD_m(mdMid), 0.001);
-                    double Dhole_mm = Math.Max(geom.HoleOD_m(mdMid), Do_mm + 0.10);
-                    double Do       = Do_mm / 1000.0;
-                    double Dhole    = Dhole_mm / 1000.0;
-                    double Dh       = Math.Max(Dhole - Do, 1e-6);
+                    // Geometry returned in meters
+                    double Do    = Math.Max(geom.PipeOD_m(mdMid), 0.001);
+                    double Dhole = Math.Max(geom.HoleOD_m(mdMid), Do + 0.0001);
+                    double Dh    = Math.Max(Dhole - Do, 1e-6);
 
                     double ApipeOD  = Math.PI * Do * Do / 4.0;
                     double Aann     = Math.PI * (Dhole * Dhole - Do * Do) / 4.0;

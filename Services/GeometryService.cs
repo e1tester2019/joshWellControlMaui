@@ -1,10 +1,9 @@
-using JoshWellControl.Helpers;
-using JoshWellControl.Models;
-
-namespace JoshWellControl.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using JoshWellControl.Models;
+
+namespace JoshWellControl.Services;
 public interface IGeometryService
 {
 	// Primitive geometry at MD
@@ -66,9 +65,9 @@ public sealed class GeometryService : IGeometryService
 
     // ---- IGeometryService ----
 
-    public double PipeOD_m(double md) => GetDS(md)?.Tubular.OuterDiameter_mm ?? 0.0;
-    public double PipeID_m(double md) => GetDS(md)?.Tubular.InnerDiameter_mm ?? 0.0;
-    public double HoleOD_m(double md) => GetAN(md)?.HoleOrCasingOD_mm ?? 0.0;
+    public double PipeOD_m(double md) => ToMeters(GetDS(md)?.Tubular.OuterDiameter_mm);
+    public double PipeID_m(double md) => ToMeters(GetDS(md)?.Tubular.InnerDiameter_mm);
+    public double HoleOD_m(double md) => ToMeters(GetAN(md)?.HoleOrCasingOD_mm);
 
     public double  StringArea_m2(double md)
     {
@@ -121,7 +120,8 @@ public sealed class GeometryService : IGeometryService
     private static double AreaCircle(double diameter_m)
     {
         if (diameter_m <= 0) return 0.0;
-        return diameter_m * diameter_m * 0.0007854 / 1000;
+        double radius = diameter_m * 0.5;
+        return Math.PI * radius * radius;
     }
 
     private DrillStringSection? GetDS(double md)
@@ -231,7 +231,6 @@ public sealed class GeometryService : IGeometryService
         };
     }
 
-    // REMOVE static here 👇
     private double Integrate(double mdFrom, double mdTo, Func<double, double> areaAt)
     {
         if (mdTo == mdFrom) return 0.0;
@@ -271,7 +270,6 @@ public sealed class GeometryService : IGeometryService
         return sign > 0 ? vol : -vol;
     }
 
-    // REMOVE static here 👇
     private double LengthForVolume(double mdStart, double volume_m3, Func<double, double> areaAt)
     {
         if (Math.Abs(volume_m3) < 1e-12) return 0.0;
@@ -347,5 +345,10 @@ public sealed class GeometryService : IGeometryService
             total += area * length;
         }
         return total;
+    }
+
+    private static double ToMeters(double? diameterMm)
+    {
+        return diameterMm.HasValue ? diameterMm.Value / 1000.0 : 0.0;
     }
 }

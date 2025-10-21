@@ -1,11 +1,9 @@
-using System.Collections.ObjectModel;
-using JoshWellControl.Models;
-
-namespace JoshWellControl.Services;
-
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using JoshWellControl.Models;
+
+namespace JoshWellControl.Services;
 
 public interface ITrajectoryService
 {
@@ -13,6 +11,9 @@ public interface ITrajectoryService
     void ComputeTVD(IList<SurveyStation> surveys, double? vsReferenceAzimuth_deg = null);
     Func<double, double> BuildTvdOfMd(IReadOnlyList<SurveyResult> results);
     void ValidateSurveys(IList<SurveyStation> surveys);
+    void SetSurveys(IReadOnlyList<SurveyStation> surveys);
+    double TvdFromMd(double md);
+    Func<double, double> TvdOfMd { get; }
 }
 
 public sealed class TrajectoryService : ITrajectoryService

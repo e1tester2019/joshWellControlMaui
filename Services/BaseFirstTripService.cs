@@ -68,6 +68,8 @@ namespace JoshWellControl.Services
 
             /// <summary>MD at which to switch from base to kill (default: SlugPlaceAtMD_m).</summary>
             public double? SwitchToKillAtMD_m { get; init; } = null;
+            /// <summary>MD at which to resume base fluid backfill (null = rely on volume rule only).</summary>
+            public double? SwitchBackToBaseAtMD_m { get; init; } = null;
 
             // Output verbosity
             public bool EmitSnapshots { get; init; } = true; // for UI/Drawable
@@ -286,6 +288,16 @@ namespace JoshWellControl.Services
             }
 
             double switchMD = input.SwitchToKillAtMD_m ?? input.SlugPlaceAtMD_m;
+            double? switchBackMD = input.SwitchBackToBaseAtMD_m;
+            if (switchBackMD is double resumeMD)
+            {
+                if (resumeMD > input.StartBitMD_m + EPS)
+                    throw new ArgumentException("SwitchBackToBaseAtMD_m must be ≤ StartBitMD_m for a trip-out.");
+                if (resumeMD < input.EndMD_m - EPS)
+                    throw new ArgumentException("SwitchBackToBaseAtMD_m must be ≥ EndMD_m.");
+                if (resumeMD >= switchMD - EPS)
+                    throw new ArgumentException("SwitchBackToBaseAtMD_m must be shallower (lower MD) than SwitchToKillAtMD_m.");
+            }
 
             var pocket = new List<NumericalTripModelService.Layer>();
             double killRemaining_m3 = Math.Max(0.0, input.FixedBackfillVolume_m3);
@@ -301,7 +313,6 @@ namespace JoshWellControl.Services
             double sabpSum = 0.0;
             int sabpCount = 0;
             double esdTD_last = 0.0;
-
             // --- Initial float state from current pressures (optional swab assist) ---
             bool floatClosed;
             int stepIndex = 0;
@@ -361,27 +372,68 @@ namespace JoshWellControl.Services
                 // Optional: slug pulse dumps while OPEN to bring dP down toward reseat
                 if (input.UseSlugPulse && !floatClosed)
                 {
-                    int safety = 0;
-                    while (true)
-                    {
-                        double dPnow = str.PressureAtBit_kPa(0.0, oldBitMD) - ann.PressureAtBit_kPa(sabp_kPa, oldBitMD);
-                        if (dPnow <= input.ReseatFloatPressure_kPa + 1e-9) break;
+                    double crackEffStep = input.UseSwabAssistOnCrack
+                        ? Math.Max(0.0, input.CrackFloatPressure_kPa - swabAssist)
+                        : input.CrackFloatPressure_kPa;
+                    const double dumpWindow = double.PositiveInfinity;
 
-                        double windowLen = (input.MaxDumpLenPerCrack_m > EPS) ? input.MaxDumpLenPerCrack_m : dL;
+                    int slugIter = 0;
+                    while (slugIter++ < 25)
+                    {
+                        double Pann_now = ann.PressureAtBit_kPa(sabp_kPa, oldBitMD);
+                        double Pstr_now = str.PressureAtBit_kPa(0.0, oldBitMD);
+                        double dPnow = Pstr_now - Pann_now;
+
+                        if (dPnow <= crackEffStep + 1e-9) break;
+
                         double vDump = DumpVolumeToTargetReseat(
                             str, ann, oldBitMD, sabp_kPa, input.ReseatFloatPressure_kPa,
-                            input.SlugDensity_kgpm3, geom, tvdOfMd, windowLen);
+                            input.SlugDensity_kgpm3, geom, tvdOfMd, dumpWindow);
                         if (vDump <= 1e-12) break;
 
                         totalDump_m3 += vDump;
 
-                        // refresh pressures
-                        Pann_bit = ann.PressureAtBit_kPa(sabp_kPa, oldBitMD);
-                        Pstr_bit = str.PressureAtBit_kPa(0.0, oldBitMD);
+                        // Recompute SABP immediately with updated stacks so slug can continue to balance
+                        var totalsPocketLoop = QuickTotalsPocket(pocket, oldBitMD, tvdOfMd);
+                        var totalsAnnulusLoop = QuickTotalsStack(ann, oldBitMD, tvdOfMd, geom);
+                        double targetP_TD_kPa_loop = input.TargetESDAtBit_kgpm3 * G * tdTvd / 1000.0;
+                        double sabp_raw_loop = Math.Max(0.0, targetP_TD_kPa_loop - totalsPocketLoop.DeltaP_kPa - totalsAnnulusLoop.DeltaP_kPa);
+                        sabp_kPa = input.HoldSABPOpen ? 0.0 : Math.Min(sabp_raw_loop, input.SabpMax_kPa);
 
-                        if (++safety > 3) break; // bounded work
+                        // Refresh pressures with new SABP to check balance
+                        Pann_now = ann.PressureAtBit_kPa(sabp_kPa, oldBitMD);
+                        Pstr_now = str.PressureAtBit_kPa(0.0, oldBitMD);
+                        dPnow = Pstr_now - Pann_now;
+
+                        if (dPnow <= input.ReseatFloatPressure_kPa + 1e-9)
+                        {
+                            floatClosed = true;
+                            wasClosedPrev = true;
+                            break;
+                        }
+
+                        // Update swab assist for next iteration if enabled
+                        if (input.UseSwabAssistOnCrack)
+                        {
+                            swabAssist = ComputeSwab_kPa(
+                                ann, geom,
+                                input.SwabTheta600, input.SwabTheta300,
+                                input.HoistSpeed_m_per_min, input.EccentricityFactor * Math.Max(1.0, input.BitSwabBoost),
+                                Math.Max(1.0, input.SwabStep_m),
+                                input.SwabSabpSafety);
+                            crackEffStep = Math.Max(0.0, input.CrackFloatPressure_kPa - swabAssist);
+                        }
                     }
+
+                    // Ensure pressures reflect latest state before carving
+                    Pann_bit = ann.PressureAtBit_kPa(sabp_kPa, oldBitMD);
+                    Pstr_bit = str.PressureAtBit_kPa(0.0, oldBitMD);
                 }
+
+                // Refresh pressures / differential prior to carve to reflect any changes from slug movement
+                Pann_bit = ann.PressureAtBit_kPa(sabp_kPa, oldBitMD);
+                Pstr_bit = str.PressureAtBit_kPa(0.0, oldBitMD);
+                dP = Pstr_bit - Pann_bit;
 
                 // 2) Carve what actually feeds the pocket in THIS step
                 double mPocket = 0, vPocket = 0, lenPocket = 0;
@@ -400,6 +452,7 @@ namespace JoshWellControl.Services
                     mPocket = mA + mS;
                     vPocket = vA + vS;
                     lenPocket = Math.Min(lenA, lenS);
+
                 }
                 else
                 {
@@ -425,25 +478,55 @@ namespace JoshWellControl.Services
                 ann.EnsureInvariants(bitMD);
                 str.EnsureInvariants(bitMD);
 
+                double pocketTopMD = bitMD;
                 double rhoMix = (vPocket > 1e-12) ? (mPocket / vPocket) : input.BaseMudDensity_kgpm3;
-                if (lenPocket > 1e-12)
-                    PocketAddBelowBit(pocket, bitMD, rhoMix, lenPocket);
+                if (!floatClosed)
+                {
+                    if (lenS > 1e-9 && vS > 1e-12)
+                    {
+                        double rhoString = mS / Math.Max(vS, 1e-12);
+                        PocketAddBelowBit(pocket, pocketTopMD, rhoString, lenS);
+                        pocketTopMD += lenS;
+                    }
+                    if (lenA > 1e-9 && vA > 1e-12)
+                    {
+                        double rhoAnn = mA / Math.Max(vA, 1e-12);
+                        PocketAddBelowBit(pocket, pocketTopMD, rhoAnn, lenA);
+                        pocketTopMD += lenA;
+                    }
+                }
+                else
+                {
+                    if (lenA > 1e-9 && vA > 1e-12)
+                    {
+                        double rhoAnn = mA / Math.Max(vA, 1e-12);
+                        PocketAddBelowBit(pocket, pocketTopMD, rhoAnn, lenA);
+                        pocketTopMD += lenA;
+                    }
+                }
+
+                lenPocket = Math.Max(0.0, pocketTopMD - bitMD);
 
                 // 4) Surface top-up for this step
                 double need_m3 = floatClosed
                     ? geom.VolumeOfStringOD_m3(0, dL)
                     : geom.SteelArea_m2(bitMD) * dL;
+                double needBeforeFill_m3 = need_m3;
+                bool basePhaseBeforeSwitch = input.BaseFirstUntilSlugDepth && (bitMD > switchMD + 1e-9);
+                bool basePhaseAfterResume = switchBackMD.HasValue && (bitMD <= switchBackMD.Value + 1e-9);
+                bool basePhase = basePhaseBeforeSwitch || basePhaseAfterResume;
+                double usedKill_m3_step = 0.0;
+                double usedBase_m3_step = 0.0;
 
                 if (need_m3 > 1e-12)
                 {
                     totalTopup_m3 += need_m3;
                     if (floatClosed) totalWetFill_m3 += need_m3;
 
-                    bool basePhase = input.BaseFirstUntilSlugDepth && (bitMD > switchMD + 1e-9);
-
                     if (basePhase)
                     {
                         ann.AddBackfillFromSurface(input.BaseMudDensity_kgpm3, need_m3, bitMD);
+                        usedBase_m3_step += need_m3;
                     }
                     else
                     {
@@ -456,11 +539,14 @@ namespace JoshWellControl.Services
                             ann.AddBackfillFromSurface(input.BackfillDensity_kgpm3, useKill, bitMD);
                             killRemaining_m3 -= useKill;
                             need_m3 -= useKill;
+                            usedKill_m3_step += useKill;
                         }
 
                         if (need_m3 > 1e-12 && input.SwitchToBaseAfterFixed)
                         {
-                            ann.AddBackfillFromSurface(input.BaseMudDensity_kgpm3, need_m3, bitMD);
+                            double baseAdd = need_m3;
+                            ann.AddBackfillFromSurface(input.BaseMudDensity_kgpm3, baseAdd, bitMD);
+                            usedBase_m3_step += baseAdd;
                             need_m3 = 0.0;
                         }
                     }
@@ -538,20 +624,24 @@ namespace JoshWellControl.Services
                         VS: vS, MS: mS, VA: vA, MA: mA,
                         LenPocket: lenPocket,
                         RhoMix: rhoMix,
-                        NeedBeforeFill_m3: floatClosed ? geom.VolumeOfStringOD_m3(0, dL) : geom.SteelArea_m2(bitMD) * dL,
-                        UsedKill_m3: 0.0, // not surfaced in TripStep
-                        UsedBase_m3: 0.0, // not surfaced in TripStep
+                        NeedBeforeFill_m3: needBeforeFill_m3,
+                        UsedKill_m3: usedKill_m3_step,
+                        UsedBase_m3: usedBase_m3_step,
                         KillRemaining_m3: Math.Max(0.0, killRemaining_m3),
                         P_ann_toBit_kPa: totalsAnnulus.DeltaP_kPa,
                         P_pocket_toTD_kPa: totalsPocket.DeltaP_kPa,
                         TargetP_TD_kPa: targetP_TD_kPa,
                         SABP_kPa: sabp_kPa,
-                        BasePhase: (input.BaseFirstUntilSlugDepth && (bitMD > switchMD + 1e-9)),
-                        SwitchMD: switchMD
+                        BasePhase: basePhase,
+                        BasePhaseBeforeSwitch: basePhaseBeforeSwitch,
+                        BasePhaseAfterResume: basePhaseAfterResume,
+                        SwitchMD: switchMD,
+                        SwitchBackMD: switchBackMD
                     );
 
                     results.Add(new TripStep
                     {
+                        OldBitMD_m = oldBitMD,
                         BitMD_m = bitMD,
                         BitTVD_m = bitTvd,
                         SABP_kPa = sabp_kPa,
@@ -560,10 +650,19 @@ namespace JoshWellControl.Services
                         BottomTVD_m = tdTvd,
                         ESDatBit_kgpm3 = Math.Max(0, esdBit),
                         ESDatShoe_kgpm3 = -1,
+                        StepLength_m = dL,
                         BackfillRemaining_m3 = Math.Max(0.0, killRemaining_m3),
                         ESDatTD_kgpm3 = esdTD_last,
                         ESDatBottom_kgpm3 = esdTD_last,
                         BaseMud_kgpm3 = input.BaseMudDensity_kgpm3,
+                        NeedBeforeFill_m3 = needBeforeFill_m3,
+                        UsedKill_m3 = usedKill_m3_step,
+                        UsedBase_m3 = usedBase_m3_step,
+                        BasePhase = basePhase,
+                        BasePhaseBeforeSwitch = basePhaseBeforeSwitch,
+                        BasePhaseAfterResume = basePhaseAfterResume,
+                        SwitchMD_m = switchMD,
+                        SwitchBackMD_m = switchBackMD,
                         Details = input.EmitDebugKVs ? BuildKVs(state) : Array.Empty<DebugKV>(),
                         LayersPocket = pocketRows,
                         LayersAnnulus = annulusRows,
@@ -631,13 +730,33 @@ namespace JoshWellControl.Services
                 new() { Key = "Carve vS/mS", Value = $"{f3(s.VS)} m³ / {f1(s.MS)} kg" },
                 new() { Key = "Carve vA/mA", Value = $"{f3(s.VA)} m³ / {f1(s.MA)} kg" },
                 new() { Key = "Pocket len / ρmix", Value = $"{f1(s.LenPocket)} m / {f1(s.RhoMix)} kg/m³" },
-                new() { Key = "Top-up need", Value = $"{f3(s.NeedBeforeFill_m3)} m³" },
+                new() { Key = "Top-up need", Value = $"{f3(s.NeedBeforeFill_m3)} m³ (kill={f3(s.UsedKill_m3)} / base={f3(s.UsedBase_m3)})" },
                 new() { Key = "Kill remaining", Value = $"{f3(s.KillRemaining_m3)} m³" },
                 new() { Key = "P_ann→bit", Value = $"{f0(s.P_ann_toBit_kPa)} kPa" },
                 new() { Key = "P_pocket→TD", Value = $"{f0(s.P_pocket_toTD_kPa)} kPa" },
                 new() { Key = "Target P@TD / SABP", Value = $"{f0(s.TargetP_TD_kPa)} / {f0(s.SABP_kPa)} kPa" },
-                new() { Key = "Phase", Value = s.BasePhase ? $"Base-first (switch@MD={f0(s.SwitchMD)})" : "Kill/Configured" },
+                new() { Key = "Phase", Value = PhaseLabel(s) },
             };
+
+            static string PhaseLabel(StepState s)
+            {
+                static string fmt(double value) => value.ToString("F0");
+
+                if (s.BasePhaseBeforeSwitch)
+                {
+                    string resume = s.SwitchBackMD.HasValue ? $" → resume@MD={fmt(s.SwitchBackMD.Value)}" : string.Empty;
+                    return $"Base-first (switch@MD={fmt(s.SwitchMD)}{resume})";
+                }
+
+                if (s.BasePhaseAfterResume)
+                {
+                    string resume = s.SwitchBackMD.HasValue ? fmt(s.SwitchBackMD.Value) : "?";
+                    return $"Base (post-resume@MD={resume})";
+                }
+
+                string suffix = s.SwitchBackMD.HasValue ? $" (resume@MD={fmt(s.SwitchBackMD.Value)})" : string.Empty;
+                return $"Kill/Configured{suffix}";
+            }
         }
 
         private record StepState(
@@ -667,7 +786,10 @@ namespace JoshWellControl.Services
             double TargetP_TD_kPa,
             double SABP_kPa,
             bool BasePhase,
-            double SwitchMD
+            bool BasePhaseBeforeSwitch,
+            bool BasePhaseAfterResume,
+            double SwitchMD,
+            double? SwitchBackMD
         );
 
         // ------------ helpers ------------
@@ -753,11 +875,11 @@ namespace JoshWellControl.Services
         }
 
         private static void PocketAddBelowBit(
-            List<NumericalTripModelService.Layer> pocket, double bitMD, double rho, double len)
+            List<NumericalTripModelService.Layer> pocket, double topMD, double rho, double len)
         {
             if (len <= 1e-9) return;
-            double top = bitMD;
-            double bot = bitMD + len;
+            double top = topMD;
+            double bot = top + len;
 
             if (pocket.Count > 0)
             {
@@ -1018,7 +1140,6 @@ namespace JoshWellControl.Services
             Func<double, double> tvdOfMd,
             double maxDumpLenThisStep_m)
         {
-            // compute near-bit slug availability (only the part that actually sits above the bit within window)
             var (slugTop, slugBot, hasSlug) = FindSlugSpan(str.DebugLayers, slugRho);
             if (!hasSlug) return 0.0;
 
@@ -1030,11 +1151,9 @@ namespace JoshWellControl.Services
             double vMax = geom.VolumeInString_m3(segTop0, segBot0);
             if (vMax <= 1e-12) return 0.0;
 
-            // If already below reseat, nothing to do
             double dP0 = str.PressureAtBit_kPa(0.0, bitMD) - ann.PressureAtBit_kPa(sabp_kPa, bitMD);
             if (dP0 <= targetReseat_kPa + 1e-9) return 0.0;
 
-            // Bisection on volume in [0, vMax]
             double lo = 0.0, hi = vMax;
             for (int it = 0; it < 32; it++)
             {
@@ -1053,14 +1172,13 @@ namespace JoshWellControl.Services
                 double dPafter = strC.PressureAtBit_kPa(0.0, bitMD) - annC.PressureAtBit_kPa(sabp_kPa, bitMD);
 
                 if (dPafter <= targetReseat_kPa)
-                    hi = mid; // can meet reseat with <= mid volume
+                    hi = mid;
                 else
-                    lo = mid; // need more
+                    lo = mid;
 
-                if (hi - lo <= 1e-6) break; // ~1e-6 m³ tolerance
+                if (hi - lo <= 1e-6) break;
             }
 
-            // Apply to real stacks
             if (hi > 1e-12)
             {
                 double lenString = geom.LengthForStringVolume_m(0.0, hi);

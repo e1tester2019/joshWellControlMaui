@@ -50,21 +50,25 @@ public abstract class StateBackedViewModel : ObservableObject, IDisposable
     // Helpers to safely hook/unhook observable collections
     protected static void Hook<T>(ObservableCollection<T> col,
                                   NotifyCollectionChangedEventHandler handler,
-                                  bool addExistingHandlers = false)
+                                  PropertyChangedEventHandler? itemHandler = null)
         where T : INotifyPropertyChanged
     {
         col.CollectionChanged += handler;
-        if (addExistingHandlers)
-            foreach (var item in col)
-                item.PropertyChanged += (_, __) => { /* no-op unless needed */ };
+        if (itemHandler is null) return;
+
+        foreach (var item in col)
+            item.PropertyChanged += itemHandler;
     }
 
     protected static void Unhook<T>(ObservableCollection<T> col,
-                                    NotifyCollectionChangedEventHandler handler)
+                                    NotifyCollectionChangedEventHandler handler,
+                                    PropertyChangedEventHandler? itemHandler = null)
         where T : INotifyPropertyChanged
     {
         col.CollectionChanged -= handler;
+        if (itemHandler is null) return;
+
         foreach (var item in col)
-            item.PropertyChanged -= (_, __) => { };
+            item.PropertyChanged -= itemHandler;
     }
 }

@@ -1,17 +1,18 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using JoshWellControl.Models;
-using JoshWellControl.Services;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
-
-namespace JoshWellControl.ViewModels;
-
+using System.IO;
+using System.Linq;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using JoshWellControl.Models;
 using JoshWellControl.Services;
-using System.Collections.ObjectModel;
+using Microsoft.Maui.ApplicationModel.DataTransfer;
+using Microsoft.Maui.Storage;
+
+namespace JoshWellControl.ViewModels;
 
 public sealed partial class SimulationViewModel : StateBackedViewModel
 {
@@ -19,6 +20,11 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 	[ObservableProperty] private ObservableCollection<TripStepRowVM> debugSteps = new();
 	[ObservableProperty] private bool canRun = true;
 	[ObservableProperty] private string validationMessage = "";
+	
+	private TripRunExportBundle? _lastExport;
+	public bool CanExport => _lastExport is not null;
+	
+	private sealed record TripRunExportBundle(TripRunInputSnapshot Input, TripRunAnalyzer.TripRunRecommendation Recommendation, IReadOnlyList<TripStep> Steps);
 
 	private static void Log(string msg) => Debug.WriteLine($"[SimVM] {DateTime.Now:HH:mm:ss.fff} {msg}");
 
@@ -55,6 +61,9 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 	private void Run()
 	{
 		Log("Run() — starting NumericalTripModelService.Run()");
+		_lastExport = null;
+		OnPropertyChanged(nameof(CanExport));
+		ExportJsonCommand.NotifyCanExecuteChanged();
 		// var inputs = BuildInputs();
 		// var (ok, msg) = _engine.ValidateInputs(inputs);
 		// if (!ok) { ValidationMessage = msg; return; }
@@ -120,6 +129,9 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 	private void RunSlugPulseSim()
 	{
 		Log("RunSlugPulseSim() — starting");
+		_lastExport = null;
+		OnPropertyChanged(nameof(CanExport));
+		ExportJsonCommand.NotifyCanExecuteChanged();
 		var surveys = State.Surveys;
 		_trajectory.SetSurveys(surveys);
 		var geom = new GeometryService(State.DrillString, State.Annulus); // fresh snapshot
@@ -465,107 +477,165 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 
 	[RelayCommand(CanExecute = nameof(CanRun))]
 	private void RunBaseFirstTripService()
+    {
+        Log("RunBaseFirstTripService() — starting (advanced float model)");
+
+        _lastExport = null;
+        OnPropertyChanged(nameof(CanExport));
+        ExportJsonCommand.NotifyCanExecuteChanged();
+
+        var surveys = State.Surveys;
+        _trajectory.SetSurveys(surveys);
+        var geom = new GeometryService(State.DrillString, State.Annulus);
+
+        double startBit = State.Settings.StartMD_m;
+        double endBit = State.Settings.EndMD_m;
+        double shoeTvd = _trajectory.TvdFromMd(State.DrillString.Max(x => x.ToMD_m));
+        double killSwitchStart = State.Backfill.SwitchToKillAtMD_m ?? startBit;
+        double? switchBackToBase = State.Backfill.SwitchBackToBaseAtMD_m;
+
+        var input = new AdvancedTripModelService.Input
+        {
+            TvdOfMd = md => _trajectory.TvdFromMd(md),
+            ShoeTvd_m = shoeTvd,
+            StartBitMD_m = startBit,
+            EndMD_m = endBit,
+            Step_m = State.Settings.Step_m,
+
+            BaseMudDensity_kgpm3 = State.Settings.BaseMudDensity_kgpm3,
+            SlugDensity_kgpm3 = State.Slug.Density_kgpm3,
+            SlugPlaceAtMD_m = State.Slug.PlaceAtMD_m,
+            SlugTotalVolume_m3 = State.Slug.TotalVolume_m3,
+
+            BackfillDensity_kgpm3 = State.Backfill.BackfillDensity_kgpm3,
+            FixedBackfillVolume_m3 = State.Backfill.FixedVolume_m3,
+            SwitchToBaseAfterFixed = State.Backfill.SwitchToBaseAfterFixed,
+
+            TargetESDAtBit_kgpm3 = State.Settings.PorePressurePlusOverKill_kgpm3,
+            InitialSABP_kPa = State.Settings.InitialSABP_kPa,
+            HoldSABPOpen = false,
+
+            CrackFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa,
+            ReseatFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa * 0.1,
+
+            SkipSlugEqualizationInSimulation = !State.Settings.UsePredictedPillDrop,
+            MeasuredPitGainAtStart_m3 = State.Settings.UserPitGainFromSlug,
+
+            BaseFirstUntilSlugDepth = true,
+            SwitchToKillAtMD_m = killSwitchStart,
+            SwitchBackToBaseAtMD_m = switchBackToBase,
+
+            EmitSnapshots = true,
+            EmitDebugKVs = true,
+            SabpMax_kPa = double.PositiveInfinity,
+            UseSlugPulse = true,
+            MaxDumpLenPerCrack_m = 0.0
+        };
+
+        var svc = new AdvancedTripModelService();
+        var results = svc.Run(input, geom);
+
+        var vmList = new List<TripStepRowVM>(results.Count);
+        for (int i = 0; i < results.Count; i++)
+        {
+            try { vmList.Add(new TripStepRowVM(results[i])); }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"VM build failed at index {i}: {ex}");
+                throw;
+            }
+        }
+
+        Steps = new ObservableCollection<TripStep>(results);
+
+        var snapshot = new TripRunInputSnapshot
+        {
+            StartBitMD_m = startBit,
+            EndMD_m = endBit,
+            Step_m = State.Settings.Step_m,
+            BaseMudDensity_kgpm3 = State.Settings.BaseMudDensity_kgpm3,
+            TargetESDAtBit_kgpm3 = State.Settings.PorePressurePlusOverKill_kgpm3,
+            InitialSABP_kPa = State.Settings.InitialSABP_kPa,
+            CrackFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa,
+            HoldSABPOpen = State.Settings.HoldSABPConstant,
+            SwitchToBaseAfterFixed = State.Backfill.SwitchToBaseAfterFixed,
+            SwitchToKillAtMD_m = killSwitchStart,
+            SwitchBackToBaseAtMD_m = switchBackToBase,
+            Slug = new SlugPlanSnapshot
+            {
+                Density_kgpm3 = State.Slug.Density_kgpm3,
+                PlaceAtMD_m = State.Slug.PlaceAtMD_m,
+                TotalVolume_m3 = State.Slug.TotalVolume_m3
+            },
+            Backfill = new BackfillPlanSnapshot
+            {
+                FixedVolume_m3 = State.Backfill.FixedVolume_m3,
+                BackfillDensity_kgpm3 = State.Backfill.BackfillDensity_kgpm3
+            }
+        };
+
+        const double recommendationTolerance = 0.25;
+        var recommendation = TripRunAnalyzer.Analyze(results, snapshot.TargetESDAtBit_kgpm3, recommendationTolerance);
+
+        if (recommendation.KillStartMD_m.HasValue)
+            State.Backfill.SwitchToKillAtMD_m = recommendation.KillStartMD_m;
+        if (recommendation.KillStopMD_m.HasValue)
+            State.Backfill.SwitchBackToBaseAtMD_m = recommendation.KillStopMD_m;
+
+        var lastStep = results.Count > 0 ? results[^1] : null;
+        string summary = lastStep is null
+            ? "No steps produced."
+            : $"Final SABP={lastStep.SABP_kPa:F0} kPa, ESD@TD={lastStep.ESDatTD_kgpm3:F1} kg/m³, Backfill remaining={lastStep.BackfillRemaining_m3:F2} m³.";
+
+        ValidationMessage = $"{summary}{Environment.NewLine}Recommendation: {recommendation.Summary}";
+
+        _lastExport = new TripRunExportBundle(snapshot, recommendation, results);
+        OnPropertyChanged(nameof(CanExport));
+        ExportJsonCommand.NotifyCanExecuteChanged();
+
+        DebugSteps = new ObservableCollection<TripStepRowVM>(vmList);
+        OnPropertyChanged(nameof(DebugSteps));
+    }
+
+
+	[RelayCommand(CanExecute = nameof(CanExport))]
+	private async Task ExportJsonAsync()
 	{
-	    Log("RunBaseFirstTripService() — starting (base-first backfill)");
+		if (_lastExport is null)
+		{
+			ValidationMessage = "No simulation run available for export.";
+			return;
+		}
 
-	    var surveys = State.Surveys;
-	    _trajectory.SetSurveys(surveys);
-	    var geom = new GeometryService(State.DrillString, State.Annulus);
+		try
+		{
+			var export = TripRunExportFactory.Create(
+				_lastExport.Input,
+				_lastExport.Recommendation,
+				_lastExport.Steps,
+				scenario: "BaseFirstTrip");
 
-	    var startBit = State.Settings.StartMD_m;
-	    var endBit = State.Settings.EndMD_m;
-	    var shoeTvd = _trajectory.TvdFromMd(State.DrillString.Max(x => x.ToMD_m));
+			var json = JsonSerializer.Serialize(export, new JsonSerializerOptions
+			{
+				WriteIndented = true
+			});
 
-	    var input = new BaseFirstTripService.Input
-	    {
-	        // geometry & stepping
-	        TvdOfMd = md => _trajectory.TvdFromMd(md),
-	        StartBitMD_m = startBit,
-	        EndMD_m = endBit,
-	        ShoeTvd_m = shoeTvd,
-	        Step_m = State.Settings.Step_m,
+			var fileName = $"TripRun_{DateTime.Now:yyyyMMdd_HHmm}.json";
+			var path = Path.Combine(FileSystem.CacheDirectory, fileName);
+			File.WriteAllText(path, json);
 
-	        // fluids
-	        BaseMudDensity_kgpm3 = State.Settings.BaseMudDensity_kgpm3,
-	        SlugDensity_kgpm3 = State.Slug.Density_kgpm3,
-	        SlugPlaceAtMD_m = State.Slug.PlaceAtMD_m,
-	        SlugTotalVolume_m3 = State.Slug.TotalVolume_m3,
-	        BackfillDensity_kgpm3 = State.Backfill.BackfillDensity_kgpm3,
-	        FixedBackfillVolume_m3 = State.Backfill.FixedVolume_m3,
-	        SwitchToBaseAfterFixed = State.Backfill.SwitchToBaseAfterFixed,
+			await Share.RequestAsync(new ShareFileRequest
+			{
+				Title = "Share Trip Run",
+				File = new ShareFile(path)
+			});
 
-	        // control
-	        TargetESDAtBit_kgpm3 = State.Settings.PorePressurePlusOverKill_kgpm3,
-	        InitialSABP_kPa = State.Settings.InitialSABP_kPa,
-
-	        // float thresholds
-	        CrackFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa,
-	        ReseatFloatPressure_kPa = State.Settings.CrackFloatsPressure_kPa * 0.1,
-
-	        // equalization config
-	        SkipSlugEqualizationInSimulation = !State.Settings.UsePredictedPillDrop,
-	        MeasuredPitGainAtStart_m3 = State.Settings.UserPitGainFromSlug,
-
-	        // strategy: base-first then kill
-	        BaseFirstUntilSlugDepth = true,
-	        SwitchToKillAtMD_m = State.Settings.StartMD_m,
-	    };
-
-	    var svc = new BaseFirstTripService();
-
-	    var opt = new BaseFirstTripService.OptimizeInput
-	    {
-		    BaseRun = input,                 // your existing Input
-
-		    // choose ranges/step so you get >1 combination
-		    SlugMin_kgpm3 = 1775,
-		    SlugMax_kgpm3 = 1825,
-		    SlugStep_kgpm3 = 1,
-
-		    KillMin_kgpm3 = 1500,
-		    KillMax_kgpm3 = 1700,
-		    KillStep_kgpm3 = 1,
-
-		    TargetESD_Tol_kgpm3 = 1.0,      // optional (default 1.0)
-		    W_Dump_m3 = 1.0,                 // scoring weights (keep defaults or tune)
-		    W_Topup_m3 = 1.0,
-		    W_WetFill_m3 = 1.5,
-		    W_SABP_kPa = 0.02,
-		    W_ESD_kgpm3 = 500.0,
-	    };
-
-		// optional: progress callback
-	    IProgress<BaseFirstTripService.OptimizationProgress>? progress = new Progress<BaseFirstTripService.OptimizationProgress>(p =>
-	    {
-		    Console.WriteLine($"Tested {p.Tested}/{p.Total}. Best so far: slug={p.BestSlug_kgpm3:F0}, kill={p.BestKill_kgpm3:F0}, score={p.BestScore?.ToString("F2") ?? "∞"}");
-	    });
-
-	    var (report, bestRun) = svc.OptimizeThenRun(opt, geom, progress);
-	    var results = bestRun;                 // ← this replaces the old `steps`
-
-	    // Build row VMs for the UI grid
-	    var vmList = new List<TripStepRowVM>(results.Count);
-	    for (int i = 0; i < results.Count; i++)
-	    {
-	        try { vmList.Add(new TripStepRowVM(results[i])); }
-	        catch (Exception ex)
-	        {
-	            System.Diagnostics.Debug.WriteLine($"VM build failed at index {i}: {ex}");
-	            throw;
-	        }
-	    }
-	    Steps = new ObservableCollection<TripStep>(results);
-	    
-	    ValidationMessage = $"Best slug={report.BestSlug_kgpm3:F0} kg/m³, " +
-	                        $"kill={report.BestKill_kgpm3:F0} kg/m³ (trimmed), " +
-	                        $"dump={report.TotalDump_m3:F2} m³, " +
-	                        $"wet={report.TotalWetFill_m3:F2} m³, " +
-	                        $"avg SABP={report.AvgSABP_kPa:F0} kPa, " +
-	                        $"TD ESD={report.FinalESD_TD_kgpm3:F0} kg/m³";
-
-
-	    DebugSteps = new ObservableCollection<TripStepRowVM>(vmList);
-	    OnPropertyChanged(nameof(DebugSteps));
+			ValidationMessage = $"Exported trip run to {fileName}.";
+		}
+		catch (Exception ex)
+		{
+			ValidationMessage = $"Export failed: {ex.Message}";
+		}
 	}
 
 	private static double PipeDispFromSections(
@@ -597,6 +667,9 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 		Steps.Clear();
 		DebugSteps.Clear();
 		ValidationMessage = "Cleared.";
+		_lastExport = null;
+		OnPropertyChanged(nameof(CanExport));
+		ExportJsonCommand.NotifyCanExecuteChanged();
 	}
 
 	private TripInputs BuildInputs() => new TripInputs
