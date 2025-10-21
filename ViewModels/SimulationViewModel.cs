@@ -529,7 +529,9 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
             EmitDebugKVs = true,
             SabpMax_kPa = double.PositiveInfinity,
             UseSlugPulse = true,
-            MaxDumpLenPerCrack_m = 0.0
+            MaxDumpLenPerCrack_m = 0.0,
+            DebugCsv = true,
+            MergePocketSameRho = true
         };
 
         var svc = new AdvancedTripModelService();
@@ -577,10 +579,10 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
         const double recommendationTolerance = 0.25;
         var recommendation = TripRunAnalyzer.Analyze(results, snapshot.TargetESDAtBit_kgpm3, recommendationTolerance);
 
-        if (recommendation.KillStartMD_m.HasValue)
-            State.Backfill.SwitchToKillAtMD_m = recommendation.KillStartMD_m;
-        if (recommendation.KillStopMD_m.HasValue)
-            State.Backfill.SwitchBackToBaseAtMD_m = recommendation.KillStopMD_m;
+        // if (recommendation.KillStartMD_m.HasValue)
+        //     State.Backfill.SwitchToKillAtMD_m = recommendation.KillStartMD_m;
+        // if (recommendation.KillStopMD_m.HasValue)
+        //     State.Backfill.SwitchBackToBaseAtMD_m = recommendation.KillStopMD_m;
 
         var lastStep = results.Count > 0 ? results[^1] : null;
         string summary = lastStep is null
