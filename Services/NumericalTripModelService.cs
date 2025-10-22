@@ -18,7 +18,7 @@ namespace JoshWellControl.Services
 	{
 		List<TripStep> Run(NumericalTripModelService.TripInput input, IGeometryService geom);
 	}
-	
+
 	public sealed class NumericalTripModelService : INumericalTripModelService
 	{
 		private const double G = 9.81; // m/s²
@@ -59,50 +59,47 @@ namespace JoshWellControl.Services
 
 		public sealed class TripInput
 		{
-			// Geometry / mapping
 			public required Func<double, double> TvdOfMd { get; init; } // TVD(md)
 			public required double ShoeTvd_m { get; init; }
 			public required double StartBitMD_m { get; init; }
 			public required double EndMD_m { get; init; }
 			public required double CrackFloatPressure_kPa { get; init; }
 			public double Step_m { get; init; } = 10.0;
-
-			// Fluids
 			public required double BaseMudDensity_kgpm3 { get; init; }
-
-			// Slug placed in STRING from surface to PlaceAtMD (does not move until bit reaches it)
 			public double SlugDensity_kgpm3 { get; init; }
 			public double SlugPlaceAtMD_m { get; init; }
 			public double SlugTotalVolume_m3 { get; init; }
-
-			// Annulus backfill
 			public double BackfillDensity_kgpm3 { get; init; }
 			public double FixedBackfillVolume_m3 { get; init; }
 			public bool SwitchToBaseAfterFixed { get; init; } = true;
-
-			// Choke target (pre-contact control)
 			public required double TargetESDAtBit_kgpm3 { get; init; }
-
-			// Initial SABP
 			public double InitialSABP_kPa { get; init; } = 0.0;
-
-			// If provided, use this for OD displacement per step; otherwise compute from geometry
 			public Func<double /*newBitMD*/, double /*oldBitMD*/, double /*m3*/>? PipeDisplacement_m3 { get; init; }
-			
 			public bool HoldSABPOpen { get; init; } = false; // NEW: keep SABP at 0 during the run
-			
+
 			public SwabSettings SwabSettings { get; init; } = new SwabSettings();
 
-			// NEW: Slug equalization/pit-gain simulation options
-			public bool SkipSlugEqualizationInSimulation { get; init; } = false;   // when true, do NOT auto-equalize in Run()
-			public double? MeasuredPitGainAtStart_m3 { get; init; }               // optional: apply measured pit gain before the run
+			public bool SkipSlugEqualizationInSimulation { get; init; } =
+				false; // when true, do NOT auto-equalize in Run()
+
+			public double? MeasuredPitGainAtStart_m3 { get; init; } // optional: apply measured pit gain before the run
+
+			// --- Parcel-based setup equalization & debugging ---
+			public bool UseParcelEqualizationAtStart { get; init; } =
+				true; // use parcel model for the one-time equalization
+
+			public double ParcelVolume_m3 { get; init; } = 0.1; // 100 L parcels for debug-friendly movement
+			public bool EnableParcelDebug { get; init; } = false; // emit parcel moves to Debug output
+			public bool UseSlugPulse { get; init; } = true;
+			public double MaxDumpLenPerCrack_m { get; init; } = 0.0; // 0 => use Step_m
 		}
 
 		// -------- Helper methods for pit gain prediction and measured pit gain application --------
 		/// <summary>
 		/// Predict pit gain (m3) for equalization across bit, without mutating stacks.
 		/// </summary>
-		public double PredictPitGain_m3_ForEqualization(Stack stringStack, Stack annulusStack, double sabp_kPa, double bitMD, double slugVolume_m3)
+		public double PredictPitGain_m3_ForEqualization(Stack stringStack, Stack annulusStack, double sabp_kPa,
+			double bitMD, double slugVolume_m3)
 		{
 			double Pstr = stringStack.PressureAtBit_kPa(0.0, bitMD);
 			double Pann = annulusStack.PressureAtBit_k_pa_safe(sabp_kPa: sabp_kPa, bitMD: bitMD);
@@ -114,10 +111,12 @@ namespace JoshWellControl.Services
 		/// <summary>
 		/// Apply a measured pit gain to the STRING only (annulus unchanged).
 		/// </summary>
-		public void ApplyMeasuredEqualizationPitGain_StringOnly(Stack stringStack, double bitMD, double measuredPitGain_m3, double slugRho_kgpm3, double baseRho_kgpm3, IGeometryService geom)
+		public void ApplyMeasuredEqualizationPitGain_StringOnly(Stack stringStack, double bitMD,
+			double measuredPitGain_m3, double slugRho_kgpm3, double baseRho_kgpm3, IGeometryService geom)
 		{
 			if (measuredPitGain_m3 <= EPS) return;
-			RestructureStringForPitGain_StringOnly(stringStack, bitMD, measuredPitGain_m3, slugRho_kgpm3, baseRho_kgpm3, geom);
+			RestructureStringForPitGain_StringOnly(stringStack, bitMD, measuredPitGain_m3, slugRho_kgpm3, baseRho_kgpm3,
+				geom);
 		}
 
 		// -------- Internal model --------
@@ -189,6 +188,21 @@ namespace JoshWellControl.Services
 
 				_L.RemoveAll(L => L.BottomMD - L.TopMD <= EPS);
 				AdjustBit(currentBitMD);
+			}
+			// inside NumericalTripModelService.Stack
+			/// <summary>
+			/// Translate every layer by ΔMD in the well's absolute MD frame (positive = deeper).
+			/// Then clamp to [0, bitMD] and re-merge.
+			/// </summary>
+			public void TranslateAllLayersBy(double deltaMD, double bitMD)
+			{
+				if (_L.Count == 0 || Math.Abs(deltaMD) <= 1e-12) return;
+				for (int i = 0; i < _L.Count; i++)
+				{
+					_L[i].TopMD    += deltaMD;
+					_L[i].BottomMD += deltaMD;
+				}
+				EnsureInvariants(bitMD);
 			}
 
 			/// <summary>Backfill at surface by volume (pushes column down, trims at bit).</summary>
@@ -311,7 +325,7 @@ namespace JoshWellControl.Services
 					else i++;
 				}
 			}
-			
+
 			// inside NumericalTripModelService.Stack (or the Stack in SlugPulseTripService)
 			public void AddAirFromSurface(double volume_m3, double bitMD, IGeometryService geom)
 			{
@@ -335,12 +349,74 @@ namespace JoshWellControl.Services
 				// Push every other layer down by the same amount
 				for (int i = 1; i < Ls.Count; i++)
 				{
-					Ls[i].TopMD    += addLen;
+					Ls[i].TopMD += addLen;
 					Ls[i].BottomMD += addLen;
 				}
 
 				// Clamp to bit and fix contiguity
 				EnsureInvariants(bitMD);
+			}
+
+			/// <summary>
+			/// ANNULUS ONLY. Inject a parcel at the bit and push the entire annulus column uphole,
+			/// ejecting equivalent volume at surface (pit gain).
+			/// Returns the pit gain volume (≈ input volume_m3, clamped by geometry/numerics).
+			/// </summary>
+			public double InjectParcelAtBit_PushUphole(double rho_kgpm3, double volume_m3, double bitMD,
+				IGeometryService geom)
+			{
+				if (Side != Side.Annulus)
+					throw new InvalidOperationException("InjectParcelAtBit_PushUphole applies to ANNULUS only.");
+				if (volume_m3 <= 1e-12) return 0.0;
+
+				// Convert the incoming volume to an annulus length at the bit.
+				double len = geom.LengthForAnnulusVolume_m(0.0, volume_m3);
+				if (len <= 1e-12) return 0.0;
+
+				var Ls = _L;
+
+				// 1) Push the entire annulus column UP by 'len' (toward surface).
+				//    MD increases downhole, so "uphole" means shifting MD coordinates downward.
+				for (int i = 0; i < Ls.Count; i++)
+				{
+					Ls[i].TopMD = Math.Max(0.0, Ls[i].TopMD - len);
+					Ls[i].BottomMD = Math.Max(0.0, Ls[i].BottomMD - len);
+				}
+
+				// 2) Append the injected parcel at the bottom [bitMD - len, bitMD].
+				//    Merge with existing last slice if rho matches and it is contiguous.
+				double newTop = Math.Max(0.0, bitMD - len);
+				double newBot = bitMD;
+
+				if (Ls.Count > 0)
+				{
+					var last = Ls[^1];
+					bool contiguous = Math.Abs(last.BottomMD - newTop) < 1e-9;
+					bool sameRho = Math.Abs(last.Rho - rho_kgpm3) < 1e-6;
+					if (contiguous && sameRho)
+					{
+						last.BottomMD = newBot;
+						Ls[^1] = last;
+					}
+					else
+					{
+						Ls.Add(new Layer { Rho = rho_kgpm3, TopMD = newTop, BottomMD = newBot });
+					}
+				}
+				else
+				{
+					Ls.Add(new Layer { Rho = rho_kgpm3, TopMD = newTop, BottomMD = newBot });
+				}
+
+				// 3) Clamp & merge. Anything that moved above MD<0 is implicitly ejected at surface (pit gain).
+				EnsureInvariants(bitMD);
+
+				// Estimate pit gain by geometry for the shifted-out top length.
+				// Incompressible assumption ⇒ pit gain ≈ injected volume.
+				double lenClamped = Math.Min(len, bitMD);
+				double pitGain_m3 = geom.VolumeInAnnulus_m3(0.0, lenClamped);
+				// Numerical small differences: return the smaller of requested vs. geometric.
+				return Math.Min(volume_m3, pitGain_m3);
 			}
 
 			private static (double PkPa, double covTvd) IntegrateAnnulusToTvd_kPa(
@@ -667,7 +743,7 @@ namespace JoshWellControl.Services
 		static string f1(double x) => x.ToString("F1");
 		static string f2(double x) => x.ToString("F2");
 		static string f3(double x) => x.ToString("F3");
-		
+
 		static double EcdFrom(double pressure_kPa, double tvd_m)
 			=> tvd_m <= 1e-6 ? 0.0 : (pressure_kPa * 1000.0) / (G * tvd_m);
 
@@ -675,9 +751,10 @@ namespace JoshWellControl.Services
 		public List<TripStep> Run(TripInput input, IGeometryService _geom)
 		{
 
-			ProjectState projectState = Application.Current.MainPage.Handler.MauiContext.Services.GetService<ProjectState>();
+			ProjectState projectState =
+				Application.Current.MainPage.Handler.MauiContext.Services.GetService<ProjectState>();
 			var _swab = new SwabEstimatorService();
-			
+
 			var tvdOfMd = input.TvdOfMd;
 
 			double bitMD = input.StartBitMD_m;
@@ -702,7 +779,12 @@ namespace JoshWellControl.Services
 			// - If true and MeasuredPitGainAtStart_m3 is provided, apply the measured value to the STRING only (annulus unchanged).
 			if (!input.SkipSlugEqualizationInSimulation)
 			{
-				EqualizeAcrossBit_Once(stringStack, annulusStack, ref sabp_kPa, bitMD, input.SlugTotalVolume_m3, _geom);
+				if (input.UseParcelEqualizationAtStart)
+					EqualizeAcrossBit_Once_Parcels(stringStack, annulusStack, ref sabp_kPa, bitMD,
+						input.SlugTotalVolume_m3, input.ParcelVolume_m3, input.EnableParcelDebug, _geom);
+				else
+					EqualizeAcrossBit_Once(stringStack, annulusStack, ref sabp_kPa, bitMD, input.SlugTotalVolume_m3,
+						_geom);
 			}
 			else if (input.MeasuredPitGainAtStart_m3.HasValue && input.MeasuredPitGainAtStart_m3.Value > EPS)
 			{
@@ -714,11 +796,7 @@ namespace JoshWellControl.Services
 					baseRho_kgpm3: input.BaseMudDensity_kgpm3,
 					geom: _geom);
 			}
-			// else: keep slug exactly where it was placed; no auto equalization.
 			
-			// Track slug for UI/debug (optional)
-			var slug0 = FindSlugSpan(stringStack.DebugLayers, input.SlugDensity_kgpm3);
-
 			double backfillRemaining = input.FixedBackfillVolume_m3;
 			var results = new List<TripStep>(capacity: (int)Math.Ceiling((bitMD - input.EndMD_m) / step) + 8);
 
@@ -726,21 +804,48 @@ namespace JoshWellControl.Services
 			var endOfWellTD = tvdOfMd(input.StartBitMD_m);
 
 			#region newLoop
+
+			bool wasClosedPrev = false;
 			double tdTvd = tvdOfMd(input.StartBitMD_m);
 			double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 /* rename to TargetESDAtTD_kgpm3 later */
 				* 9.81 * tdTvd / 1000.0;
-			
+
 			while (bitMD > input.EndMD_m + 1e-9)
 			{
 				double nextMD = Math.Max(input.EndMD_m, bitMD - step);
 				double dL = bitMD - nextMD;
 				double oldBitMD = bitMD;
-
 				// 1) Decide float state BEFORE any carve (stacks unchanged here)
 				double Pann_bit = annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD);
 				double Pstr_bit = stringStack.PressureAtBit_kPa(0.0, oldBitMD);
-				bool floatClosed = (Pstr_bit <= input.CrackFloatPressure_kPa);
+				bool floatClosed = (Pstr_bit <= Pann_bit);
+				bool justCracked = (!floatClosed) && wasClosedPrev;
+				double pulseSurfaceGain_m3_step = 0.0;
 
+				if (input.UseSlugPulse && justCracked)
+				{
+					// Use 10% of crack as reseat (you already do that in input). Or add a dedicated field if preferred.
+					double reseat_kPa = input.CrackFloatPressure_kPa * 0.1;
+
+					double movedPulse_m3 = SlugPulse_Parcels(
+						stringStack, annulusStack,
+						ref sabp_kPa,
+						oldBitMD,
+						reseat_kPa,
+						input.ParcelVolume_m3,
+						_geom, tvdOfMd,
+						targetP_TD_kPa,
+						pocketLayers,
+						input.EnableParcelDebug);
+
+					pulseSurfaceGain_m3_step += movedPulse_m3;
+
+					// Refresh pressures/state after pulse (may have reseated the float)
+					Pann_bit = annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD);
+					Pstr_bit = stringStack.PressureAtBit_kPa(0.0, oldBitMD);
+					floatClosed = (Pstr_bit <= Pann_bit);
+				}
+				
 				// 2) Carve only what actually feeds the pocket for THIS step
 				double mPocket = 0, vPocket = 0;
 				double lenPocket = 0;
@@ -751,13 +856,13 @@ namespace JoshWellControl.Services
 					// OPEN: both sides drain
 					(lenS, mS, vS) = StackOps.TakeBottomMassByLen(stringStack, false, dL, _geom);
 					(lenA, mA, vA) = StackOps.TakeBottomMassByLen(annulusStack, true, dL, _geom);
-					
+
 					// NEW: steel displacement goes to annulus-side flow
 					double vSteel = _geom.SteelArea_m2(oldBitMD) * dL; // use the span for this step
-					double rhoA   = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3; // fallback if vA tiny
+					double rhoA = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3; // fallback if vA tiny
 					mA += rhoA * vSteel;
 					vA += vSteel;
-					
+
 					mPocket = mA + mS;
 					vPocket = vA + vS;
 					lenPocket = Math.Min(lenA, lenS); // ≈ dL
@@ -766,13 +871,13 @@ namespace JoshWellControl.Services
 				{
 					// CLOSED: only annulus flows to pocket; do NOT carve string
 					(lenA, mA, vA) = StackOps.TakeBottomMassByLen(annulusStack, true, dL, _geom);
-					
+
 					double vSteel = _geom.VolumeOfStringOD_m3(oldBitMD - dL, oldBitMD);
 
-					double rhoA   = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3;
+					double rhoA = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3;
 					mA += rhoA * vSteel;
 					vA += vSteel;
-					
+
 					mPocket = mA;
 					vPocket = vA;
 					lenPocket = lenA; // ≈ dL
@@ -781,9 +886,31 @@ namespace JoshWellControl.Services
 				double rhoMix = (vPocket > 1e-12) ? (mPocket / vPocket) : input.BaseMudDensity_kgpm3;
 				// 3) Re-anchor first...
 				bitMD = nextMD;
-				annulusStack.AdjustBit(bitMD);
-				stringStack.AdjustBit(bitMD);
-				annulusStack.EnsureInvariants(bitMD);
+
+				if (floatClosed)
+				{
+					// String fluid moves with the pipe in absolute MD (toward surface by -dL).
+					stringStack.TranslateAllLayersBy(-dL, bitMD);
+
+					// Annulus does NOT ride with pipe; it stays in the well frame.
+					// We already carved its bottom and accounted OD displacement into vA/mA.
+					// Just clamp it to the new bit.
+					annulusStack.EnsureInvariants(bitMD);
+				}
+				else
+				{
+					// When OPEN, you carved both sides bottom by dL and added pocket.
+					// Re-anchoring both stacks to the new bit is acceptable in this case,
+					// because flows have been exchanged at the bit for this step.
+					annulusStack.AdjustBit(bitMD);
+					stringStack.AdjustBit(bitMD);
+					annulusStack.EnsureInvariants(bitMD);
+				}
+				
+				var sLs = stringStack.DebugLayers;
+				double rhoAtBit = sLs.Count > 0 ? sLs[^1].Rho : input.BaseMudDensity_kgpm3;
+				System.Diagnostics.Debug.WriteLine($"[dbg] bitMD={bitMD:F1}  floatClosed={floatClosed}  rhoAtBit={rhoAtBit:F1}");
+				
 
 				// ...then append the pocket AT THE NEW BIT
 				PocketOps.AddBelowBit(pocketLayers, bitMD, rhoMix, lenPocket);
@@ -794,11 +921,17 @@ namespace JoshWellControl.Services
 					perMeter = _geom.VolumeOfStringOD_m3(0, dL);
 				else
 					perMeter = _geom.SteelArea_m2(bitMD) * dL;
+				
 				double need = perMeter;
-
 				double needBeforeFill_m3 = need;
 				double usedKillThisStep_m3 = 0.0;
 				double usedBaseThisStep_m3 = 0.0;
+				
+				if (pulseSurfaceGain_m3_step > 1e-12)
+				{
+					double credit = Math.Min(need, pulseSurfaceGain_m3_step);
+					need -= credit; // the pulse already sent this to pits
+				}
 
 				if (need > 1e-12)
 				{
@@ -839,7 +972,7 @@ namespace JoshWellControl.Services
 					pocketTvdCovered += dv;
 				}
 				// 6) ESDs + record (bitMD is already nextMD)
-				
+
 				// NEW: build all three snapshots while stacks are in-scope for this step and use them to determine ECD.
 				var pocketRows = SnapshotPocketBelowBit(pocketLayers, bitMD, tvdOfMd);
 				var annulusRows = SnapshotStackAboveBit(annulusStack, bitMD, tvdOfMd, _geom);
@@ -861,20 +994,20 @@ namespace JoshWellControl.Services
 				{
 					sabp_kPa = Math.Max(0, targetP_TD_kPa - totalsPocket.DeltaP_kPa - totalsAnnulus.DeltaP_kPa);
 					// inside while-loop in NumericalTripModelService.Run, after ESDs and sabp_kPa computed
-				
+
 					var l = new List<JoshWellControl.Services.Layer>();
 					foreach (var dl in annulusStack.DebugLayers)
 					{
 						l.Add(new JoshWellControl.Services.Layer
 						{
-							Rho_kgpm3   = dl.Rho,
-							TopMD_m     = dl.TopMD,
-							BottomMD_m  = dl.BottomMD
+							Rho_kgpm3 = dl.Rho,
+							TopMD_m = dl.TopMD,
+							BottomMD_m = dl.BottomMD
 						});
 					}
 
 					if (l.Count > 0)
-					{ 
+					{
 						// Use Power-Law with the same 600/300 for all layers
 						double theta600 = 84;
 						double theta300 = 48;
@@ -882,28 +1015,28 @@ namespace JoshWellControl.Services
 						var est = _swab.EstimateFromLayers_PowerLaw(
 							l,
 							theta600, theta300,
-							hoistSpeed_mpermin: 10,  // your sim speed in m/s? convert
+							hoistSpeed_mpermin: 10, // your sim speed in m/s? convert
 							eccentricityFactor: 1,
 							step_m: 5,
 							geom: _geom,
-							traj: null,          // or pass a sampler if you want TVD in the profile
+							traj: null, // or pass a sampler if you want TVD in the profile
 							sabpSafety: 1.1
 						);
 						swab_kPa = Math.Max(0.0, est.RecommendedSABP_kPa);
 					}
-					
+
 					// “Dynamic” choke you’d need to maintain same bottomhole pressure
 					sabpDyn_kPa = Math.Max(0.0, sabp_kPa + swab_kPa);
-					
+
 				}
-				
+
 				double bitTvd = tvdOfMd(bitMD);
-				double esdTD  = (totalsPocket.DeltaP_kPa + totalsAnnulus.DeltaP_kPa + sabp_kPa) / 0.00981 / tdTvd;
+				double esdTD = (totalsPocket.DeltaP_kPa + totalsAnnulus.DeltaP_kPa + sabp_kPa) / 0.00981 / tdTvd;
 				double esdBit = (totalsAnnulus.DeltaP_kPa + sabp_kPa) / bitTvd / 0.00981;
 				double esdShoe = -1;
-				
+
 				esdBit = esdBit > 0 ? esdBit : 0;
-				
+
 				var state = new StepState(
 					OldBitMD: oldBitMD,
 					BitMD: bitMD,
@@ -926,11 +1059,11 @@ namespace JoshWellControl.Services
 					UsedKill_m3: usedKillThisStep_m3,
 					UsedBase_m3: usedBaseThisStep_m3,
 					BackfillRemaining_m3: Math.Max(0.0, backfillRemaining),
-					SABP_Dynamic_kPa:  sabpDyn_kPa,         // NEW
-					SwabDropToBit_kPa: swab_kPa           // NEW
-					
+					SABP_Dynamic_kPa: sabpDyn_kPa, // NEW
+					SwabDropToBit_kPa: swab_kPa // NEW
+
 				);
-				
+
 				var kvs = BuildKVs(state);
 				var layers = SnapshotLayers(annulusStack, stringStack, pocketLayers, tvdOfMd, _geom, bitMD);
 
@@ -960,6 +1093,7 @@ namespace JoshWellControl.Services
 					SABP_Dynamic_kPa = sabpDyn_kPa
 				};
 				results.Add(tripStep);
+				wasClosedPrev = floatClosed;
 			}
 
 			#endregion
@@ -1049,14 +1183,14 @@ namespace JoshWellControl.Services
 			return rows;
 		}
 
-// Stack snapshot: works for either annulusStack or stringStack.
+		// Stack snapshot: works for either annulusStack or stringStack.
 		private static List<LayerRow> SnapshotStackAboveBit(
 			Stack stack,
 			double bitMD,
 			Func<double, double> tvdOfMd,
 			IGeometryService geom)
 		{
-			var layers = stack.DebugLayers;          // current state
+			var layers = stack.DebugLayers; // current state
 			var rows = new List<LayerRow>(layers.Count);
 
 			// If you can't access an enum, pass sideLabel in as a parameter
@@ -1074,10 +1208,10 @@ namespace JoshWellControl.Services
 
 				double tvdTop = tvdOfMd(segTop);
 				double tvdBot = tvdOfMd(segBot);
-				double dTvd   = Math.Max(0.0, tvdBot - tvdTop);
+				double dTvd = Math.Max(0.0, tvdBot - tvdTop);
 
 				// ΔP = ρ*g*ΔTVD / 1000 (kPa) ; make sure G matches the rest of your code
-				double dPkPa  = L.Rho * NumericalTripModelService.G * dTvd / 1000.0;
+				double dPkPa = L.Rho * NumericalTripModelService.G * dTvd / 1000.0;
 
 				// Segment volume for totals
 				double vol = sideLabel == "Annulus"
@@ -1092,7 +1226,7 @@ namespace JoshWellControl.Services
 					TopTVD = tvdTop,
 					BottomTVD = tvdBot,
 					Rho_kgpm3 = L.Rho,
-					DeltaHydroStaticPressure_kPa = dPkPa,  // fix spelling if your model used Deta*
+					DeltaHydroStaticPressure_kPa = dPkPa, // fix spelling if your model used Deta*
 					Volume_m3 = vol
 				});
 			}
@@ -1100,7 +1234,7 @@ namespace JoshWellControl.Services
 			return rows;
 		}
 
-// Totals for a set of rows (used by your footer bindings)
+		// Totals for a set of rows (used by your footer bindings)
 		private static LayerTotals Sum(IEnumerable<LayerRow> rows)
 		{
 			double tvd = 0, dP = 0;
@@ -1116,7 +1250,8 @@ namespace JoshWellControl.Services
 		}
 
 		// -------- One-time equalization to create pit gain and re-stripe the string --------
-		private void EqualizeAcrossBit_Once(Stack str, Stack ann, ref double sabp_kPa, double bitMD, double slugVolume, IGeometryService geom)
+		private void EqualizeAcrossBit_Once(Stack str, Stack ann, ref double sabp_kPa, double bitMD, double slugVolume,
+			IGeometryService geom)
 		{
 			double Pstr = str.PressureAtBit_kPa(0.0, bitMD);
 			double Pann = ann.PressureAtBit_k_pa_safe(sabp_kPa: sabp_kPa, bitMD: bitMD); // helper below
@@ -1127,14 +1262,15 @@ namespace JoshWellControl.Services
 			double baseDensity = str.DebugLayers.Count == 0 ? 0.0 : str.DebugLayers.Min(x => x.Rho);
 
 			RestructureStringForPitGain_StringOnly(str, bitMD, pitGain, slugDensity, baseDensity, geom);
-		} 
+		}
 
 		/// <summary>
 		/// Restructure STRING using known pit-gain volume (AIR at top, shift slug, fill with BASE).
 		/// Keeps total span [0..bitMD]. Annulus remains untouched.
 		/// </summary>
 		internal void RestructureStringForPitGain_StringOnly(
-			Stack stringStack, double bitMD, double pitGainVolume_m3, double slugRho_kgpm3, double baseRho_kgpm3, IGeometryService geom)
+			Stack stringStack, double bitMD, double pitGainVolume_m3, double slugRho_kgpm3, double baseRho_kgpm3,
+			IGeometryService geom)
 		{
 			if (pitGainVolume_m3 <= EPS) return;
 
@@ -1186,14 +1322,111 @@ namespace JoshWellControl.Services
 			return (t ?? 0.0, b ?? 0.0, t.HasValue && b.HasValue && b.Value > (t.Value + EPS));
 		}
 
-		double FillRhoThisStep(double vNeed, double backfillRemaining, double rhoKill, double rhoBase, out double vKill)
+		// --- Parcel debug support ---
+		private static void ParcelLog(bool enabled, string msg)
 		{
-			vKill = Math.Min(vNeed, backfillRemaining);
-			return (vNeed <= 1e-12) ? rhoBase
-				: (vKill >= vNeed - 1e-12) ? rhoKill // all kill
-				: (rhoKill * vKill + rhoBase * (vNeed - vKill)) / vNeed; // blended if you switch mid-step
+			if (!enabled) return;
+			System.Diagnostics.Debug.WriteLine(msg);
 		}
-		
 
+		/// <summary>
+		/// One-time equalization using parcel moves (STRING only): pops fixed-volume parcels from the bottom of STRING,
+		/// treats them as pit-gain (surface), and inserts air at top. ANNULUS unchanged. Stops when Pstr ≤ Pann or
+		/// we have moved up to 'slugVolume' or no STRING volume remains near the bit.
+		/// </summary>
+		private void EqualizeAcrossBit_Once_Parcels(
+			Stack str, Stack ann, ref double sabp_kPa, double bitMD,
+			double slugVolume_m3, double parcelVol_m3, bool dbgEnable, IGeometryService geom)
+		{
+			parcelVol_m3 = Math.Max(1e-6, parcelVol_m3);
+			double moved_m3 = 0.0;
+
+			for (int iter = 0; iter < 2000; iter++)
+			{
+				// current pressures
+				double Pstr = str.PressureAtBit_kPa(0.0, bitMD);
+				double Pann = ann.PressureAtBit_k_pa_safe(sabp_kPa: sabp_kPa, bitMD: bitMD);
+
+				if (Pstr <= Pann + 1e-9) break;
+				if (moved_m3 >= slugVolume_m3 - 1e-9) break;
+
+				// Take a parcel from the STRING bottom
+				var (parcelLen, mParcel, vParcel) = StackOps.TakeBottomMassByLen(str, false,
+					geom.LengthForStringVolume_m(0.0, parcelVol_m3), geom);
+				if (vParcel <= 1e-12) break;
+				double rhoParcel = mParcel / vParcel;
+
+				// Push this parcel into the ANNULUS at the bit and move column uphole (surface pit gain).
+				double pitGain_m3 = ann.InjectParcelAtBit_PushUphole(rhoParcel, vParcel, bitMD, geom);
+
+				// (Optional) Air into STRING at surface equivalent to parcel length to keep total span.
+				str.AddAirFromSurface(vParcel, bitMD, geom);
+
+				ParcelLog(dbgEnable,
+					$"[parcel-setup] POP String [{(bitMD - geom.LengthForStringVolume_m(0.0, vParcel)):F1}-{bitMD:F1}]MD  " +
+					$"V={vParcel:F3} m3  ρ={rhoParcel:F1}  → Ann(push up) pitGain={pitGain_m3:F3} m3");
+
+				moved_m3 += vParcel;
+			}
+		}
+		// Move fixed-volume parcels from STRING bottom → ANNULUS bottom while float is open,
+		// recomputing SABP to hold target@TD after each move, and stopping at reseat.
+		// Returns total pit-gain (≈ total moved m³).
+		private static double SlugPulse_Parcels(
+		    Stack stringStack,
+		    Stack annulusStack,
+		    ref double sabp_kPa,
+		    double bitMD,
+		    double reseat_kPa,
+		    double parcelVol_m3,
+		    IGeometryService geom,
+		    Func<double,double> tvdOfMd,
+		    double targetP_TD_kPa,
+		    List<Layer> pocketLayers,
+		    bool enableDebug)
+		{
+		    parcelVol_m3 = Math.Max(1e-6, parcelVol_m3);
+		    double moved_m3 = 0.0;
+
+		    for (int iter = 0; iter < 4000; iter++)
+		    {
+		        // Check current ΔP at the bit
+		        double Pann_now = annulusStack.PressureAtBit_kPa(sabp_kPa, bitMD);
+		        double Pstr_now = stringStack.PressureAtBit_kPa(0.0, bitMD);
+		        double dPnow = Pstr_now - Pann_now;
+		        if (dPnow <= reseat_kPa + 1e-9) break;
+
+		        // One parcel from STRING bottom by volume→length conversion
+		        double reqLenStr = geom.LengthForStringVolume_m(0.0, parcelVol_m3);
+		        var (lenS, mS, vS) = StackOps.TakeBottomMassByLen(stringStack, false, reqLenStr, geom);
+		        if (vS <= 1e-12 || lenS <= 1e-9) break;
+
+		        double rhoParcel = mS / vS;
+
+		        // Preserve string span: add AIR at surface for removed volume
+		        stringStack.AddAirFromSurface(vS, bitMD, geom);
+
+		        // Inject parcel at annulus bit (pushes column uphole ⇒ pit gain)
+		        double pitGain_m3 = annulusStack.InjectParcelAtBit_PushUphole(rhoParcel, vS, bitMD, geom);
+		        moved_m3 += pitGain_m3;
+
+		        annulusStack.EnsureInvariants(bitMD);
+		        stringStack.EnsureInvariants(bitMD);
+
+		        if (enableDebug)
+		        {
+		            System.Diagnostics.Debug.WriteLine(
+		                $"[parcel-pulse] String→Ann MD=[{(bitMD-lenS):F1}-{bitMD:F1}] V={vS:F3} m³ ρ={rhoParcel:F1} pit+={pitGain_m3:F3} m³");
+		        }
+
+		        // Recompute SABP to maintain target@TD with updated columns
+		        var totalsPocketLoop  = Sum(SnapshotPocketBelowBit(pocketLayers, bitMD, tvdOfMd));
+		        var totalsAnnulusLoop = Sum(SnapshotStackAboveBit(annulusStack, bitMD, tvdOfMd, geom));
+		        double sabp_raw_loop  = Math.Max(0.0, targetP_TD_kPa - totalsPocketLoop.DeltaP_kPa - totalsAnnulusLoop.DeltaP_kPa);
+		        sabp_kPa = Math.Max(0.0, sabp_raw_loop);
+		    }
+
+		    return moved_m3;
+		}
 	}
 }
