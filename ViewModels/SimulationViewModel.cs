@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using JoshWellControl.Models;
@@ -63,7 +64,6 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 		Log("Run() — starting NumericalTripModelService.Run()");
 		_lastExport = null;
 		OnPropertyChanged(nameof(CanExport));
-		ExportJsonCommand.NotifyCanExecuteChanged();
 		// var inputs = BuildInputs();
 		// var (ok, msg) = _engine.ValidateInputs(inputs);
 		// if (!ok) { ValidationMessage = msg; return; }

@@ -42,6 +42,9 @@ public static class MauiProgram
         builder.Services.AddSingleton<INumericalTripModelService, NumericalTripModelService>();
         builder.Services.AddSingleton<IInstructionBuilderService, InstructionBuilderService>();
         
+        // Real-time engine
+        builder.Services.AddSingleton<IRealTimeTripEngine, RealTimeTripEngine>();
+        
         builder.Services.AddSingleton<ProjectViewModel>();
 
         // -----------------------------
@@ -80,6 +83,13 @@ public static class MauiProgram
                 sp.GetRequiredService<TrajectoryService>(),
                 sp.GetRequiredService<DefaultsService>()));
 
+        builder.Services.AddSingleton<RealTimeViewModel>(sp =>
+            new RealTimeViewModel(
+                sp.GetRequiredService<IRealTimeTripEngine>(),
+                sp.GetRequiredService<ProjectState>(),
+                sp.GetRequiredService<TrajectoryService>(),
+                sp.GetRequiredService<DefaultsService>()));
+
         builder.Services.AddSingleton<InstructionsViewModel>(sp =>
             new InstructionsViewModel(
                 sp.GetRequiredService<IInstructionBuilderService>(),
@@ -92,6 +102,13 @@ public static class MauiProgram
             sp.GetRequiredService<ITrajectoryService>(),
             sp.GetRequiredService<ProjectState>(),
             sp.GetRequiredService<DefaultsService>()));
+        
+        builder.Services.AddSingleton<TripStepBuilderViewModel>(sp =>
+            new TripStepBuilderViewModel(
+                sp.GetRequiredService<IRealTimeTripEngine>(),
+                sp.GetRequiredService<ProjectState>(),
+                sp.GetRequiredService<TrajectoryService>(),
+                sp.GetRequiredService<DefaultsService>()));
 
         // -----------------------------
         // Pages (transient)
@@ -103,6 +120,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<SwabPage>();
         builder.Services.AddSingleton<TripPlanPage>();
         builder.Services.AddSingleton<SimulationPage>();
+        builder.Services.AddSingleton<RealTimePage>();
         builder.Services.AddSingleton<InstructionsPage>();
         
 

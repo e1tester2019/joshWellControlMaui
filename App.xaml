@@ -14,6 +14,9 @@
 
             <!-- Your converters live in the SAME dictionary -->
             <converters:BoolToColorConverter x:Key="BoolToColorConverter" />
+            <converters:InverseBoolConverter x:Key="InverseBoolConverter" />
+            <converters:LockIconConverter x:Key="LockIconConverter"/>
+
         </ResourceDictionary>
     </Application.Resources>
 </Application>
