@@ -4,149 +4,172 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:vm="clr-namespace:JoshWellControl.ViewModels"
-    xmlns:global="clr-namespace:"
-    Title="Trip Record"
-    x:Name="RootPage">
-    <ContentPage.Resources>
-        <ResourceDictionary xmlns:conv="clr-namespace:JoshWellControl.Converters">
-            <conv:InverseBoolConverter x:Key="InverseBoolConverter" />
-        </ResourceDictionary>
-    </ContentPage.Resources>
+    x:Name="RootPage"
+    Title="Trip Record">
+
+    <!-- Toolbar -->
     <ContentPage.ToolbarItems>
-	    <ToolbarItem Text="Initial Setup" Command="{Binding ToggleInitialSettingsCommand}" Priority="0"/>
-	    <ToolbarItem Text="Add Step" Command="{Binding AddStepCommand}" Priority="0"/>
+	    <ToolbarItem Text="Update Post Sim"
+	                 Command="{Binding RefreshFromSimulationCommand}"/>
+	    <ToolbarItem Text="Initial Setup"
+	                 Command="{Binding ToggleInitialSettingsCommand}" />
+        <ToolbarItem Text="Add Step"
+                     Command="{Binding AddStepCommand}" />
     </ContentPage.ToolbarItems>
 
-    <Grid RowDefinitions="Auto,Auto,*" Padding="16" RowSpacing="5">
-        
-        <Grid Grid.RowDefinitions="*,*">
-	        <!-- Initial Parameters -->
-	        <Frame Grid.Row="0" Padding="12" CornerRadius="12" HasShadow="False"
-	               IsVisible="{Binding IsInitialSettingsVisible}"
-	               x:DataType="global:TripStepBuilderViewModel">
-                <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*,Auto,*,Auto,*"
-                      RowDefinitions="Auto,Auto,Auto" ColumnSpacing="5">
-                    <Label Grid.ColumnSpan="4" Text="Initial Well Parameters" FontSize="18" FontAttributes="Bold"/>
-                    
-                    <Label Grid.Row="1" Text="Start Depth (m)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding StartDepth_m, Mode=TwoWay}"/>
-                    <Label Grid.Row="1" Grid.Column="2" Text="Slug Volume (m³)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
-                           Text="{Binding SlugVolume_m3, Mode=TwoWay}"/>
-                    <Label Grid.Row="1" Grid.Column="4" Text="Slug Density (kg/m³)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="1" Grid.Column="5" Keyboard="Numeric"
-                           Text="{Binding SlugDensity_kgpm3}"/>
-                    <Label Grid.Row="1" Grid.Column="6" Text="Active Density (kg/m³)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="1" Grid.Column="7" Keyboard="Numeric"
-                           Text="{Binding ActiveDensity_kgpm3, Mode=TwoWay}"/>
-                    <Label Grid.Row="1" Grid.Column="8" Text="θ600" VerticalOptions="Center"/>
-                    <Entry Grid.Row="1" Grid.Column="9" Keyboard="Numeric"
-                           Text="{Binding Theta600,Mode=TwoWay}"/>
-                    <Label Grid.Row="1" Grid.Column="10" Text="θ300" VerticalOptions="Center"/>
-                    <Entry Grid.Row="1" Grid.Column="11" Keyboard="Numeric"
-                           Text="{Binding Theta300, Mode=TwoWay}"/>
-                    
-                    <Label Grid.Row="2" Text="Trip Speed (m/min)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
-                           Text="{Binding TripSpeed_mpm, Mode=TwoWay}"/>
-                    <Label Grid.Row="2" Grid.Column="2" Text="Overkill (kg/m³)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="2" Grid.Column="3" Keyboard="Numeric"
-                           Text="{Binding Overkill_kgpm3, Mode=TwoWay}"/>
-                    <Label Grid.Row="2" Grid.Column="4" Text="Crack Float Pressure (kPa)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="2" Grid.Column="5" Keyboard="Numeric"
-                           Text="{Binding CrackFloatPressure_kPa, Mode=TwoWay}"/>
-                    <Label Grid.Row="2" Grid.Column="6" Text="Backfill Density (kg/m³)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="2" Grid.Column="7" Keyboard="Numeric"
-                           Text="{Binding BackfillDensity_kgpm3, Mode=TwoWay}"/>
-                    <Label Grid.Row="2" Grid.Column="8" Text="Slug Pit Gain (m³)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="2" Grid.Column="9" Keyboard="Numeric"
-                           Text="{Binding SlugPitGain_m3, Mode=TwoWay}"/>
-                    <Label Grid.Row="2" Grid.Column="10" Text="Initial SABP (kPa)" VerticalOptions="Center"/>
-                    <Entry Grid.Row="2" Grid.Column="11" Keyboard="Numeric"
-                           Text="{Binding InitialSabp_kPa, Mode=TwoWay}"/>
-                </Grid>
-            </Frame>
-            <!-- Header / Current State -->
-            <Frame Grid.Row="1" Padding="12" CornerRadius="12" HasShadow="False">
-                <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="18"
-                      x:DataType="global:TripStepBuilderViewModel">
-                    <Label Grid.ColumnSpan="4" Text="Current Well State" FontSize="18" FontAttributes="Bold"/>
-                    <Label Grid.Row="1" Grid.Column="0" Text="{Binding WellMD_m, StringFormat='Well MD: {0:F0} m'}"/>
-                    <Label Grid.Row="1" Grid.Column="1" Text="{Binding TdTVD_m, StringFormat='Well TVD: {0:F0} m'}"/>
-                    <Label Grid.Row="1" Grid.Column="2" Text="{Binding BitMD_m, StringFormat='Bit MD: {0:F0} m'}"/>
-                    <Label Grid.Row="1" Grid.Column="3" Text="{Binding BitTVD_m, StringFormat='Bit TVD: {0:F0} m'}"/>
-                    <Label Grid.Row="1" Grid.Column="4" Text="{Binding TargetESDTD_kgpm3, StringFormat='Target ESD@TD: {0:F1} kg/m³'}"/>
-                    <Label Grid.Row="1" Grid.Column="5" Text="{Binding EsdTD_kgpm3, StringFormat='ESD@TD: {0:F1} kg/m³'}"/>
-                    <Label Grid.Row="1" Grid.Column="6" Text="{Binding Overbalance, StringFormat='Overbalance: {0:F1} kg/m³'}"/>
-                    <Label Grid.Row="1" Grid.Column="7" Text="{Binding TargetBHP, StringFormat='Target BHP {0:F1} kPa'}"/>
-                    <Label Grid.Row="1" Grid.Column="8" Text="{Binding ActualBHP, StringFormat='Actual BHP {0:F1} kPa'}"/>
-                    <Label Grid.Row="1" Grid.Column="9" Text="{Binding DeltaBHP, StringFormat='Overbalance: {0:F1} kPa'}"/>
-                    <Label Grid.Row="1" Grid.Column="10" Text="{Binding Sabp_kPa, StringFormat='SABP: {0:F0} kPa'}"/>
-                    <Label Grid.Row="1" Grid.Column="11" Text="{Binding FloatClosed, StringFormat='Float Closed: {0}'}"/>
-                </Grid>
-            </Frame>            
-        </Grid>
-        
-        <!-- Draft List -->
-        <CollectionView Grid.Row="2" ItemsSource="{Binding Drafts}"
-                        SelectionMode="None" ItemsLayout="VerticalList">
+    <Grid Padding="16" RowSpacing="10"
+          RowDefinitions="Auto,Auto,*">
+
+        <!-- Initial Parameters -->
+        <Frame Grid.Row="0" Padding="12" CornerRadius="12" HasShadow="False"
+               IsVisible="{Binding IsInitialSettingsVisible}">
+            <Grid ColumnSpacing="8" RowSpacing="6"
+                  ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*,Auto,*,Auto,*"
+                  RowDefinitions="Auto,Auto,Auto">
+
+                <Label Grid.ColumnSpan="12" Text="Initial Well Parameters"
+                       FontSize="18" FontAttributes="Bold"/>
+
+                <!-- Row 1 -->
+                <Label Grid.Row="1" Grid.Column="0" Text="Start Depth (m)" VerticalOptions="Center"/>
+                <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric" Text="{Binding StartDepth_m}"/>
+
+                <Label Grid.Row="1" Grid.Column="2" Text="Slug Volume (m³)" VerticalOptions="Center"/>
+                <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric" Text="{Binding SlugVolume_m3}"/>
+
+                <Label Grid.Row="1" Grid.Column="4" Text="Slug Density (kg/m³)" VerticalOptions="Center"/>
+                <Entry Grid.Row="1" Grid.Column="5" Keyboard="Numeric" Text="{Binding SlugDensity_kgpm3}"/>
+
+                <Label Grid.Row="1" Grid.Column="6" Text="Active Density (kg/m³)" VerticalOptions="Center"/>
+                <Entry Grid.Row="1" Grid.Column="7" Keyboard="Numeric" Text="{Binding ActiveDensity_kgpm3}"/>
+
+                <Label Grid.Row="1" Grid.Column="8" Text="θ600" VerticalOptions="Center"/>
+                <Entry Grid.Row="1" Grid.Column="9" Keyboard="Numeric" Text="{Binding Theta600}"/>
+
+                <Label Grid.Row="1" Grid.Column="10" Text="θ300" VerticalOptions="Center"/>
+                <Entry Grid.Row="1" Grid.Column="11" Keyboard="Numeric" Text="{Binding Theta300}"/>
+
+                <!-- Row 2 -->
+                <Label Grid.Row="2" Grid.Column="0" Text="Trip Speed (m/min)" VerticalOptions="Center"/>
+                <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric" Text="{Binding TripSpeed_mpm}"/>
+
+                <Label Grid.Row="2" Grid.Column="2" Text="Overkill (kg/m³)" VerticalOptions="Center"/>
+                <Entry Grid.Row="2" Grid.Column="3" Keyboard="Numeric" Text="{Binding Overkill_kgpm3}"/>
+
+                <Label Grid.Row="2" Grid.Column="4" Text="Crack Float P (kPa)" VerticalOptions="Center"/>
+                <Entry Grid.Row="2" Grid.Column="5" Keyboard="Numeric" Text="{Binding CrackFloatPressure_kPa}"/>
+
+                <Label Grid.Row="2" Grid.Column="6" Text="Backfill ρ (kg/m³)" VerticalOptions="Center"/>
+                <Entry Grid.Row="2" Grid.Column="7" Keyboard="Numeric" Text="{Binding BackfillDensity_kgpm3}"/>
+
+                <Label Grid.Row="2" Grid.Column="8" Text="Slug Pit Gain (m³)" VerticalOptions="Center"/>
+                <Entry Grid.Row="2" Grid.Column="9" Keyboard="Numeric" Text="{Binding SlugPitGain_m3}"/>
+
+                <Label Grid.Row="2" Grid.Column="10" Text="Initial SABP (kPa)" VerticalOptions="Center"/>
+                <Entry Grid.Row="2" Grid.Column="11" Keyboard="Numeric" Text="{Binding InitialSabp_kPa}"/>
+            </Grid>
+        </Frame>
+
+        <!-- Header / Current State -->
+        <Frame Grid.Row="1" Padding="12" CornerRadius="12" HasShadow="False">
+            <Grid ColumnSpacing="16" RowSpacing="4"
+                  ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+                  RowDefinitions="Auto,Auto">
+                <Label Grid.ColumnSpan="12" Text="Current Well State"
+                       FontSize="18" FontAttributes="Bold"/>
+
+                <Label Grid.Row="1" Grid.Column="0"  Text="{Binding WellMD_m, StringFormat='Well MD: {0:F0} m'}"/>
+                <Label Grid.Row="1" Grid.Column="1"  Text="{Binding TdTVD_m, StringFormat='Well TVD: {0:F0} m'}"/>
+                <Label Grid.Row="1" Grid.Column="2"  Text="{Binding BitMD_m, StringFormat='Bit MD: {0:F0} m'}"/>
+                <Label Grid.Row="1" Grid.Column="3"  Text="{Binding BitTVD_m, StringFormat='Bit TVD: {0:F0} m'}"/>
+                <Label Grid.Row="1" Grid.Column="4"  Text="{Binding TargetESDTD_kgpm3, StringFormat='Target ESD@TD: {0:F1} kg/m³'}"/>
+                <Label Grid.Row="1" Grid.Column="5"  Text="{Binding EsdTD_kgpm3, StringFormat='ESD@TD: {0:F1} kg/m³'}"/>
+                <Label Grid.Row="1" Grid.Column="6"  Text="{Binding Overbalance, StringFormat='Overbalance: {0:F1} kg/m³'}"/>
+                <Label Grid.Row="1" Grid.Column="7"  Text="{Binding TargetBHP, StringFormat='Target BHP: {0:F1} kPa'}"/>
+                <Label Grid.Row="1" Grid.Column="8"  Text="{Binding ActualBHP, StringFormat='Actual BHP: {0:F1} kPa'}"/>
+                <Label Grid.Row="1" Grid.Column="9"  Text="{Binding DeltaBHP, StringFormat='ΔBHP: {0:F1} kPa'}"/>
+                <Label Grid.Row="1" Grid.Column="10" Text="{Binding Sabp_kPa, StringFormat='SABP: {0:F0} kPa'}"/>
+                <Label Grid.Row="1" Grid.Column="11" Text="{Binding FloatClosed, StringFormat='Float Closed: {0}'}"/>
+            </Grid>
+        </Frame>
+
+        <!-- Draft Rows -->
+        <CollectionView Grid.Row="2"
+                        ItemsSource="{Binding Drafts}"
+                        SelectionMode="None"
+                        ItemsLayout="VerticalList">
+
             <CollectionView.ItemTemplate>
                 <DataTemplate>
-					<SwipeView>
-						<SwipeView.RightItems>
-							<SwipeItem Text="Delete" BackgroundColor="{DynamicResource SystemRedColor}"
-							           Command="{Binding BindingContext.DeleteStepCommand, Source={x:Reference Name=RootPage}}"
-							           CommandParameter="{Binding .}" />
-						</SwipeView.RightItems>
-						<SwipeView.LeftItems>
-							<SwipeItem Text="Inspect"
-							           Command="{Binding BindingContext.InspectRowCommand, Source={x:Reference Name=RootPage}}"
-							           CommandParameter="{Binding .}" />
-						</SwipeView.LeftItems>
-						
-						<Frame Padding="12" CornerRadius="12" HasShadow="False">
-							<Grid ColumnDefinitions="Auto,*,Auto,Auto,*, Auto,*,Auto,Auto,*,Auto" ColumnSpacing="8">
-								
-								<Label Grid.Column="0" Text="Current Bit (m)"/>
-								<Entry Grid.Column="1" Keyboard="Numeric" HorizontalTextAlignment="Center"
-								       ReturnType="Done"/>
-								
-								<VerticalStackLayout Grid.Column="2">
-									<Label Text="Wet Volume: "/>
-									<Label Text="Dry Volume" />
-									<Label Text="{Binding BitMD_m, StringFormat='Dry Volume: {0:F0} m³'}"/>
-									<Label Text="{Binding BitMD_m, StringFormat='Wet Volume: {0:F0} m³'}"/>
-								</VerticalStackLayout>
-								
-								<Label Grid.Column="3" Text="Fill Volume (m³)"/>
-								<Entry Grid.Column="4" Keyboard="Numeric" HorizontalTextAlignment="Center"
-								       ReturnType="Done"/>
-								
-								<Label Grid.Column="5" Text="Fill Density (kg/m³)"/>
-								<Entry Grid.Column="6" Keyboard="Numeric" HorizontalTextAlignment="Center"
-								       ReturnType="Done"/>
-								
-								<VerticalStackLayout Grid.Column="7">
-									<Label Text="Target SABP (kPa): "/>
-									<Label Text="{Binding BitMD_m, StringFormat='Target SABP: {0:F0} kPa'}"/>
-									<Label Text="Target SABP Dyn (kPa): "/>
-									<Label Text="{Binding BitMD_m, StringFormat='Target SABP: {0:F0} kPa'}"/>
-								</VerticalStackLayout>
-								
-								<Label Grid.Column="8" Text="Actual SABP (kPa)"/>
-								<Entry Grid.Column="9" Keyboard="Numeric" HorizontalTextAlignment="Center"
-								       ReturnType="Done"/>
-								
-								<Button Grid.Column="10"
-								        Text="{Binding IsLocked, Converter={StaticResource LockIconConverter}}"
-								        Padding="6,0"
-								        BackgroundColor="Transparent"
-								        Command="{Binding BindingContext.LockCommand, Source={x:Reference RootPage}}"
-								        CommandParameter="{Binding .}" />
-							</Grid>
-						</Frame>
-					</SwipeView>
+                    <SwipeView>
+                        <SwipeView.RightItems>
+                            <SwipeItem Text="Delete"
+                                       BackgroundColor="{DynamicResource SystemRedColor}"
+                                       Command="{Binding BindingContext.DeleteStepCommand, Source={x:Reference RootPage}}"
+                                       CommandParameter="{Binding .}" />
+                        </SwipeView.RightItems>
+
+                        <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                            <Grid ColumnSpacing="10" RowSpacing="8"
+                                  ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*"
+                                  RowDefinitions="Auto,Auto,Auto">
+
+                                <!-- Row header -->
+                                <Label Grid.ColumnSpan="8"
+                                       Text="{Binding Index, StringFormat='Step {0} (Draft)'}"
+                                       FontAttributes="Bold"/>
+
+                                <!-- Inputs -->
+                                <Label Grid.Row="1" Grid.Column="0" Text="Pull (m)" VerticalOptions="Center"/>
+                                <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+                                       Text="{Binding Pull_m, Mode=TwoWay}"
+                                       IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+
+                                <Label Grid.Row="1" Grid.Column="2" Text="Fill (m³)" VerticalOptions="Center"/>
+                                <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
+                                       Text="{Binding TopFill_m3, Mode=TwoWay}"
+                                       IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+
+                                <Label Grid.Row="1" Grid.Column="4" Text="Fill ρ (kg/m³)" VerticalOptions="Center"/>
+                                <Entry Grid.Row="1" Grid.Column="5" Keyboard="Numeric"
+                                       Text="{Binding TopFillRho_kgpm3, Mode=TwoWay}"
+                                       IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+
+                                <Label Grid.Row="1" Grid.Column="6" Text="Hold SABP (kPa)" VerticalOptions="Center"/>
+                                <Entry Grid.Row="1" Grid.Column="7" Keyboard="Numeric"
+                                       Text="{Binding HoldSABP_kPa, Mode=TwoWay}"
+                                       IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+
+                                <!-- Preview / results -->
+                                <Grid Grid.Row="2" Grid.ColumnSpan="8"
+                                      ColumnDefinitions="*,*,*,*,*,*">
+                                    <Label Grid.Column="0" Text="{Binding Prev_FloatIntent, StringFormat='Float: {0}'}"/>
+                                    <Label Grid.Column="1" Text="{Binding Prev_BitMD_m, StringFormat='→ Bit MD: {0:F0} m'}"/>
+                                    <Label Grid.Column="2" Text="{Binding Prev_ExpectedPitGain_m3, StringFormat='Expected Pit +: {0:F2} m³'}"/>
+                                    <Label Grid.Column="3" Text="{Binding Prev_ESD_TD_kgpm3, StringFormat='ESD@TD: {0:F2} kg/m³'}"/>
+                                    <Label Grid.Column="4" Text="{Binding Prev_SABP_kPa, StringFormat='SABP used: {0:F0} kPa'}"/>
+                                    <Label Grid.Column="5" Text="{Binding IsLocked, StringFormat='Locked: {0}'}"/>
+                                </Grid>
+
+                                <!-- Row actions -->
+                                <HorizontalStackLayout Grid.Row="3" Grid.ColumnSpan="8" Spacing="10">
+                                    <Button Text="Suggest"
+                                            Command="{Binding BindingContext.SuggestCommand, Source={x:Reference RootPage}}"
+                                            CommandParameter="{Binding .}"
+                                            IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+                                    <Button Text="Preview"
+                                            Command="{Binding BindingContext.PreviewCommand, Source={x:Reference RootPage}}"
+                                            CommandParameter="{Binding .}"
+                                            IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+                                    <Button Text="Lock"
+                                            Command="{Binding BindingContext.LockCommand, Source={x:Reference RootPage}}"
+                                            CommandParameter="{Binding .}"
+                                            IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+                                </HorizontalStackLayout>
+
+                            </Grid>
+                        </Frame>
+                    </SwipeView>
                 </DataTemplate>
             </CollectionView.ItemTemplate>
         </CollectionView>

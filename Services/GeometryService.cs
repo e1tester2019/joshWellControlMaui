@@ -149,7 +149,7 @@ public sealed class GeometryService : IGeometryService
             if (md < starts[mid]) hi = mid - 1;
             else { ans = mid; lo = mid + 1; }
         }
-        if (ans >= 0 && md < ends[ans]) return ans;
+        if (ans >= 0 && md <= ends[ans]) return ans;
         return -1;
     }
 

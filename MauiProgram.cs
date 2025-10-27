@@ -83,13 +83,6 @@ public static class MauiProgram
                 sp.GetRequiredService<TrajectoryService>(),
                 sp.GetRequiredService<DefaultsService>()));
 
-        builder.Services.AddSingleton<RealTimeViewModel>(sp =>
-            new RealTimeViewModel(
-                sp.GetRequiredService<IRealTimeTripEngine>(),
-                sp.GetRequiredService<ProjectState>(),
-                sp.GetRequiredService<TrajectoryService>(),
-                sp.GetRequiredService<DefaultsService>()));
-
         builder.Services.AddSingleton<InstructionsViewModel>(sp =>
             new InstructionsViewModel(
                 sp.GetRequiredService<IInstructionBuilderService>(),

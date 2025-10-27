@@ -28,7 +28,7 @@ namespace JoshWellControl.Services
 		// -------- Public input DTO --------
 
 		// put this inside NumericalTripModelService (same file), outside Run(), or as a private nested type
-		private record StepState(
+		public record StepState(
 			double OldBitMD,
 			double BitMD,
 			double DL,
@@ -537,7 +537,7 @@ namespace JoshWellControl.Services
 		}
 
 		// -------- Pocket (below-bit) helpers --------
-		private static class PocketOps
+		public static class PocketOps
 		{
 			public static void AddBelowBit(List<Layer> pocket, double bitMD, double rho, double len)
 			{
@@ -673,7 +673,7 @@ namespace JoshWellControl.Services
 		}
 
 		// snapshot layers that are *below the bit* for this step
-		static List<LayerRow> SnapshotLayers(
+		public static List<LayerRow> SnapshotLayers(
 			Stack ann, Stack str, IReadOnlyList<Layer> pocket,
 			Func<double, double> tvdOfMd, IGeometryService geom, double bitMD)
 		{
@@ -739,12 +739,12 @@ namespace JoshWellControl.Services
 			return list;
 		}
 
-		static string f0(double x) => x.ToString("F0");
-		static string f1(double x) => x.ToString("F1");
-		static string f2(double x) => x.ToString("F2");
-		static string f3(double x) => x.ToString("F3");
+		public static string f0(double x) => x.ToString("F0");
+		public static string f1(double x) => x.ToString("F1");
+		public static string f2(double x) => x.ToString("F2");
+		public static string f3(double x) => x.ToString("F3");
 
-		static double EcdFrom(double pressure_kPa, double tvd_m)
+		public static double EcdFrom(double pressure_kPa, double tvd_m)
 			=> tvd_m <= 1e-6 ? 0.0 : (pressure_kPa * 1000.0) / (G * tvd_m);
 
 		// -------- Core Run --------
@@ -1150,7 +1150,7 @@ namespace JoshWellControl.Services
 		}
 
 		// Pocket snapshot: pocketLayers is List<Layer> (your existing Layer type).
-		private static List<LayerRow> SnapshotPocketBelowBit(
+		public static List<LayerRow> SnapshotPocketBelowBit(
 			List<Layer> pocketLayers,
 			double bitMD,
 			Func<double, double> tvdOfMd)
@@ -1184,7 +1184,7 @@ namespace JoshWellControl.Services
 		}
 
 		// Stack snapshot: works for either annulusStack or stringStack.
-		private static List<LayerRow> SnapshotStackAboveBit(
+		public static List<LayerRow> SnapshotStackAboveBit(
 			Stack stack,
 			double bitMD,
 			Func<double, double> tvdOfMd,
@@ -1235,7 +1235,7 @@ namespace JoshWellControl.Services
 		}
 
 		// Totals for a set of rows (used by your footer bindings)
-		private static LayerTotals Sum(IEnumerable<LayerRow> rows)
+		public static LayerTotals Sum(IEnumerable<LayerRow> rows)
 		{
 			double tvd = 0, dP = 0;
 			int count = 0;
@@ -1250,7 +1250,7 @@ namespace JoshWellControl.Services
 		}
 
 		// -------- One-time equalization to create pit gain and re-stripe the string --------
-		private void EqualizeAcrossBit_Once(Stack str, Stack ann, ref double sabp_kPa, double bitMD, double slugVolume,
+		public void EqualizeAcrossBit_Once(Stack str, Stack ann, ref double sabp_kPa, double bitMD, double slugVolume,
 			IGeometryService geom)
 		{
 			double Pstr = str.PressureAtBit_kPa(0.0, bitMD);
@@ -1268,7 +1268,7 @@ namespace JoshWellControl.Services
 		/// Restructure STRING using known pit-gain volume (AIR at top, shift slug, fill with BASE).
 		/// Keeps total span [0..bitMD]. Annulus remains untouched.
 		/// </summary>
-		internal void RestructureStringForPitGain_StringOnly(
+		public void RestructureStringForPitGain_StringOnly(
 			Stack stringStack, double bitMD, double pitGainVolume_m3, double slugRho_kgpm3, double baseRho_kgpm3,
 			IGeometryService geom)
 		{
@@ -1304,7 +1304,7 @@ namespace JoshWellControl.Services
 				layers.Add(new Layer { Rho = baseRho_kgpm3, TopMD = afterTop, BottomMD = bitMD });
 		}
 
-		private static (double top, double bottom, bool found) FindSlugSpan(List<Layer> layers, double slugRho,
+		public static (double top, double bottom, bool found) FindSlugSpan(List<Layer> layers, double slugRho,
 			double tol = 1e-3)
 		{
 			double? t = null, b = null;
@@ -1323,7 +1323,7 @@ namespace JoshWellControl.Services
 		}
 
 		// --- Parcel debug support ---
-		private static void ParcelLog(bool enabled, string msg)
+		public static void ParcelLog(bool enabled, string msg)
 		{
 			if (!enabled) return;
 			System.Diagnostics.Debug.WriteLine(msg);
@@ -1334,7 +1334,7 @@ namespace JoshWellControl.Services
 		/// treats them as pit-gain (surface), and inserts air at top. ANNULUS unchanged. Stops when Pstr ≤ Pann or
 		/// we have moved up to 'slugVolume' or no STRING volume remains near the bit.
 		/// </summary>
-		private void EqualizeAcrossBit_Once_Parcels(
+		public void EqualizeAcrossBit_Once_Parcels(
 			Stack str, Stack ann, ref double sabp_kPa, double bitMD,
 			double slugVolume_m3, double parcelVol_m3, bool dbgEnable, IGeometryService geom)
 		{
@@ -1372,7 +1372,7 @@ namespace JoshWellControl.Services
 		// Move fixed-volume parcels from STRING bottom → ANNULUS bottom while float is open,
 		// recomputing SABP to hold target@TD after each move, and stopping at reseat.
 		// Returns total pit-gain (≈ total moved m³).
-		private static double SlugPulse_Parcels(
+		public static double SlugPulse_Parcels(
 		    Stack stringStack,
 		    Stack annulusStack,
 		    ref double sabp_kPa,
