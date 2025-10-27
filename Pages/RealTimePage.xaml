@@ -4,6 +4,7 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:vm="clr-namespace:JoshWellControl.ViewModels"
+    xmlns:global="clr-namespace:"
     Title="Trip Record"
     x:Name="RootPage">
     <ContentPage.Resources>
@@ -21,64 +22,66 @@
         <Grid Grid.RowDefinitions="*,*">
 	        <!-- Initial Parameters -->
 	        <Frame Grid.Row="0" Padding="12" CornerRadius="12" HasShadow="False"
-	               IsVisible="{Binding IsInitialSettingsVisible}">
+	               IsVisible="{Binding IsInitialSettingsVisible}"
+	               x:DataType="global:TripStepBuilderViewModel">
                 <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*,Auto,*,Auto,*"
                       RowDefinitions="Auto,Auto,Auto" ColumnSpacing="5">
                     <Label Grid.ColumnSpan="4" Text="Initial Well Parameters" FontSize="18" FontAttributes="Bold"/>
                     
                     <Label Grid.Row="1" Text="Start Depth (m)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding StartDepth_m, Mode=TwoWay}"/>
                     <Label Grid.Row="1" Grid.Column="2" Text="Slug Volume (m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding SlugVolume_m3, Mode=TwoWay}"/>
                     <Label Grid.Row="1" Grid.Column="4" Text="Slug Density (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="5" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding SlugDensity_kgpm3}"/>
                     <Label Grid.Row="1" Grid.Column="6" Text="Active Density (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="7" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding ActiveDensity_kgpm3, Mode=TwoWay}"/>
                     <Label Grid.Row="1" Grid.Column="8" Text="θ600" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="9" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding Theta600,Mode=TwoWay}"/>
                     <Label Grid.Row="1" Grid.Column="10" Text="θ300" VerticalOptions="Center"/>
                     <Entry Grid.Row="1" Grid.Column="11" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding Theta300, Mode=TwoWay}"/>
                     
                     <Label Grid.Row="2" Text="Trip Speed (m/min)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="1" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding TripSpeed_mpm, Mode=TwoWay}"/>
                     <Label Grid.Row="2" Grid.Column="2" Text="Overkill (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="3" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding Overkill_kgpm3, Mode=TwoWay}"/>
                     <Label Grid.Row="2" Grid.Column="4" Text="Crack Float Pressure (kPa)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="5" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding CrackFloatPressure_kPa, Mode=TwoWay}"/>
                     <Label Grid.Row="2" Grid.Column="6" Text="Backfill Density (kg/m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="7" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding BackfillDensity_kgpm3, Mode=TwoWay}"/>
                     <Label Grid.Row="2" Grid.Column="8" Text="Slug Pit Gain (m³)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="9" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding SlugPitGain_m3, Mode=TwoWay}"/>
                     <Label Grid.Row="2" Grid.Column="10" Text="Initial SABP (kPa)" VerticalOptions="Center"/>
                     <Entry Grid.Row="2" Grid.Column="11" Keyboard="Numeric"
-                           Text="binding"/>
+                           Text="{Binding InitialSabp_kPa, Mode=TwoWay}"/>
                 </Grid>
             </Frame>
             <!-- Header / Current State -->
             <Frame Grid.Row="1" Padding="12" CornerRadius="12" HasShadow="False">
-                <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="18">
+                <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="18"
+                      x:DataType="global:TripStepBuilderViewModel">
                     <Label Grid.ColumnSpan="4" Text="Current Well State" FontSize="18" FontAttributes="Bold"/>
-                    <Label Grid.Row="1" Grid.Column="0" Text="{Binding BitMD_m, StringFormat='Well MD: {0:F0} m'}"/>
-                    <Label Grid.Row="1" Grid.Column="1" Text="{Binding BitMD_m, StringFormat='Well TVD: {0:F0} m'}"/>
+                    <Label Grid.Row="1" Grid.Column="0" Text="{Binding WellMD_m, StringFormat='Well MD: {0:F0} m'}"/>
+                    <Label Grid.Row="1" Grid.Column="1" Text="{Binding TdTVD_m, StringFormat='Well TVD: {0:F0} m'}"/>
                     <Label Grid.Row="1" Grid.Column="2" Text="{Binding BitMD_m, StringFormat='Bit MD: {0:F0} m'}"/>
-                    <Label Grid.Row="1" Grid.Column="3" Text="{Binding BitMD_m, StringFormat='Bit TVD: {0:F0} m'}"/>
-                    <Label Grid.Row="1" Grid.Column="4" Text="{Binding EsdTD_kgpm3, StringFormat='Target ESD@TD: {0:F1} kg/m³'}"/>
+                    <Label Grid.Row="1" Grid.Column="3" Text="{Binding BitTVD_m, StringFormat='Bit TVD: {0:F0} m'}"/>
+                    <Label Grid.Row="1" Grid.Column="4" Text="{Binding TargetESDTD_kgpm3, StringFormat='Target ESD@TD: {0:F1} kg/m³'}"/>
                     <Label Grid.Row="1" Grid.Column="5" Text="{Binding EsdTD_kgpm3, StringFormat='ESD@TD: {0:F1} kg/m³'}"/>
-                    <Label Grid.Row="1" Grid.Column="6" Text="{Binding EsdTD_kgpm3, StringFormat='Overbalance: {0:F1} kg/m³'}"/>
-                    <Label Grid.Row="1" Grid.Column="7" Text="{Binding BitMD_m, StringFormat='Target BHP {0:F1} kPa'}"/>
-                    <Label Grid.Row="1" Grid.Column="8" Text="{Binding BitMD_m, StringFormat='Actual BHP {0:F1} kPa'}"/>
-                    <Label Grid.Row="1" Grid.Column="9" Text="{Binding EsdTD_kgpm3, StringFormat='Overbalance: {0:F1} kPa'}"/>
+                    <Label Grid.Row="1" Grid.Column="6" Text="{Binding Overbalance, StringFormat='Overbalance: {0:F1} kg/m³'}"/>
+                    <Label Grid.Row="1" Grid.Column="7" Text="{Binding TargetBHP, StringFormat='Target BHP {0:F1} kPa'}"/>
+                    <Label Grid.Row="1" Grid.Column="8" Text="{Binding ActualBHP, StringFormat='Actual BHP {0:F1} kPa'}"/>
+                    <Label Grid.Row="1" Grid.Column="9" Text="{Binding DeltaBHP, StringFormat='Overbalance: {0:F1} kPa'}"/>
                     <Label Grid.Row="1" Grid.Column="10" Text="{Binding Sabp_kPa, StringFormat='SABP: {0:F0} kPa'}"/>
                     <Label Grid.Row="1" Grid.Column="11" Text="{Binding FloatClosed, StringFormat='Float Closed: {0}'}"/>
                 </Grid>

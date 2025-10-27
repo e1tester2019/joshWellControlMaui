@@ -15,15 +15,31 @@ public sealed partial class RealTimeViewModel : StateBackedViewModel
     private readonly Func<double,double> _tvdOfMd;
     private readonly TrajectoryService _trajectory;
 
-    // ----- Inputs bound from the view -----
-    [ObservableProperty] private double bitMDInput_m;
+    // ----- Initial settings bound from the view (persisted in ProjectState) -----
+    [ObservableProperty] private double startMD_m;                         // State.Settings.StartMD_m
+    [ObservableProperty] private double baseMudDensity_kgpm3;              // State.Settings.BaseMudDensity_kgpm3
+    [ObservableProperty] private double desiredOverKillDensity_kgpm3;      // State.Settings.DesiredOverKillDensity_kgpm3
+    [ObservableProperty] private double initialSABP_kPa;                   // State.Settings.InitialSABP_kPa
+    [ObservableProperty] private double crackFloatsPressure_kPa;           // State.Settings.CrackFloatsPressure_kPa
+    [ObservableProperty] private double porePressurePlusOverKill_kgpm3;    // State.Settings.PorePressurePlusOverKill_kgpm3 (target ESD@TD)
+    [ObservableProperty] private double userPitGainFromSlug_m3;            // State.Settings.UserPitGainFromSlug
+
+    [ObservableProperty] private double backfillDensity_kgpm3;             // State.Backfill.BackfillDensity_kgpm3
+
+    [ObservableProperty] private double slugTotalVolume_m3;                // State.Slug.TotalVolume_m3
+    [ObservableProperty] private double slugDensity_kgpm3;                 // State.Slug.Density_kgpm3
+
+    // ----- Action inputs bound from the view -----
+    [ObservableProperty] private double bitMDInput_m;                      // for Hoist()
     [ObservableProperty] private double topFillVolInput_m3;
     [ObservableProperty] private double topFillRhoInput_kgpm3 = 1330;
-    [ObservableProperty] private double sabpInput_kPa;
-    [ObservableProperty] private double tanksInput_m3;
+    [ObservableProperty] private double sabpInput_kPa;                     // for ApplySABP()
+    [ObservableProperty] private double tanksInput_m3;                     // for SetTanks()
 
     // ----- Readouts -----
+    [ObservableProperty] private double bitMD_m;                           // live from engine
     [ObservableProperty] private double bitTVD_m;
+    [ObservableProperty] private double sabp_kPa;                          // live from engine
     [ObservableProperty] private double pstrBit_kPa;
     [ObservableProperty] private double pannBit_kPa;
     [ObservableProperty] private double dpBit_kPa;
@@ -46,10 +62,46 @@ public sealed partial class RealTimeViewModel : StateBackedViewModel
     
     public override void LoadFromState()
     {
+        // Settings
+        StartMD_m                      = State.Settings.StartMD_m;
+        BaseMudDensity_kgpm3           = State.Settings.BaseMudDensity_kgpm3;
+        DesiredOverKillDensity_kgpm3   = State.Settings.DesiredOverKillDensity_kgpm3;
+        InitialSABP_kPa                = State.Settings.InitialSABP_kPa;
+        CrackFloatsPressure_kPa        = State.Settings.CrackFloatsPressure_kPa;
+        PorePressurePlusOverKill_kgpm3 = State.Settings.PorePressurePlusOverKill_kgpm3;
+        UserPitGainFromSlug_m3         = State.Settings.UserPitGainFromSlug;
+
+        // Backfill
+        BackfillDensity_kgpm3          = State.Backfill.BackfillDensity_kgpm3;
+
+        // Slug
+        SlugTotalVolume_m3             = State.Slug.TotalVolume_m3;
+        SlugDensity_kgpm3              = State.Slug.Density_kgpm3;
+
+        // Also seed the action inputs with sensible defaults
+        BitMDInput_m                   = StartMD_m;
+        SabpInput_kPa                  = InitialSABP_kPa;
     }
 
     public override void FlushToState()
     {
+        // Settings
+        State.Settings.StartMD_m                    = StartMD_m;
+        State.Settings.BaseMudDensity_kgpm3         = BaseMudDensity_kgpm3;
+        State.Settings.DesiredOverKillDensity_kgpm3 = DesiredOverKillDensity_kgpm3;
+        State.Settings.InitialSABP_kPa              = InitialSABP_kPa;
+        State.Settings.CrackFloatsPressure_kPa      = CrackFloatsPressure_kPa;
+        State.Settings.PorePressurePlusOverKill_kgpm3 = PorePressurePlusOverKill_kgpm3;
+        State.Settings.UserPitGainFromSlug          = UserPitGainFromSlug_m3;
+
+        // Backfill
+        State.Backfill.BackfillDensity_kgpm3        = BackfillDensity_kgpm3;
+
+        // Slug
+        State.Slug.TotalVolume_m3                   = SlugTotalVolume_m3;
+        State.Slug.Density_kgpm3                    = SlugDensity_kgpm3;
+
+        Save();
     }
 
     public RealTimeViewModel(

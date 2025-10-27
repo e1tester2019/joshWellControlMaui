@@ -12,12 +12,34 @@ public partial class TripStepBuilderViewModel : ObservableObject
 	public ObservableCollection<TripStepDraft> Drafts { get; } = new();
 
 	// ——— Page-level status (current engine state) ———
+	[ObservableProperty] private double wellMD_m;
 	[ObservableProperty] private double bitMD_m;
+	[ObservableProperty] private double tdTVD_m;
+	[ObservableProperty] private double bitTVD_m;
 	[ObservableProperty] private double esdTD_kgpm3;
+	[ObservableProperty] private double targetESDTD_kgpm3;
 	[ObservableProperty] private double sabp_kPa;
 	[ObservableProperty] private bool floatClosed;
 	[ObservableProperty] private string floatIntent = "-";
 	[ObservableProperty] private bool isInitialSettingsVisible = true;
+	[ObservableProperty] private double overbalance;
+	[ObservableProperty] private double actualBHP;
+
+	// ——— Initial Settings form fields (UI bindings) ———
+	[ObservableProperty] private double startDepth_m;
+	[ObservableProperty] private double slugVolume_m3;
+	[ObservableProperty] private double slugDensity_kgpm3;
+	[ObservableProperty] private double activeDensity_kgpm3;
+	[ObservableProperty] private double theta600;
+	[ObservableProperty] private double theta300;
+	[ObservableProperty] private double tripSpeed_mpm;
+	[ObservableProperty] private double overkill_kgpm3;
+	[ObservableProperty] private double crackFloatPressure_kPa;
+	[ObservableProperty] private double backfillDensity_kgpm3;
+	[ObservableProperty] private double slugPitGain_m3;
+	[ObservableProperty] private double initialSabp_kPa;
+	[ObservableProperty] private double targetBHP;
+	[ObservableProperty] private double deltaBHP;
 
 // TripStepBuilderViewModel.cs (constructor)
 	public TripStepBuilderViewModel(
@@ -34,8 +56,11 @@ public partial class TripStepBuilderViewModel : ObservableObject
 		Func<double, double> tvdOfMd = md => trajectory.TvdFromMd(md);
 
 		// Pull inputs from your State
+		double wellMD = state.DrillString.Max(x => x.FromMD_m);
 		double bitMD = state.Settings.StartMD_m; // starting bit MD for this live section
+		double bitTVD = tvdOfMd(bitMD);
 		double shoeTvd_m = tvdOfMd(state.DrillString.Max(x => x.ToMD_m));
+		double tdTVD_m = tvdOfMd(state.DrillString.Max(x => x.ToMD_m));
 		double baseRho_kgpm3 = state.Settings.BaseMudDensity_kgpm3;
 		double slugRho_kgpm3 = state.Slug.Density_kgpm3;
 		double slugTopMD_m = state.Slug.PlaceAtMD_m;
@@ -45,6 +70,27 @@ public partial class TripStepBuilderViewModel : ObservableObject
 		double targetESD_TD_kgpm3 = state.Settings.PorePressurePlusOverKill_kgpm3;
 		double initialSABP_kPa = state.Settings.InitialSABP_kPa;
 		double parcelVol_m3 = 0.1; // 100 L parcels
+		double targetBHP = targetESD_TD_kgpm3 * 0.00981 * tdTVD_m;
+
+		// Initialize initial-settings properties for bindings
+		WellMD_m = wellMD;
+		StartDepth_m = bitMD;
+		TdTVD_m = tdTVD_m;
+		BitTVD_m = bitTVD;
+		SlugVolume_m3 = slugTotalVolume_m3;
+		SlugDensity_kgpm3 = slugRho_kgpm3;
+		ActiveDensity_kgpm3 = baseRho_kgpm3;
+		// Rheology defaults if available elsewhere can be set here
+		Theta600 = state.Swab.Theta600 ?? 0.0;
+		Theta300 = state.Swab.Theta300 ?? 0.0;
+		TripSpeed_mpm = state.Swab.HoistSpeed_mps * 60.0;
+		TargetESDTD_kgpm3 = targetESD_TD_kgpm3;
+		CrackFloatPressure_kPa = crack_kPa;
+		BackfillDensity_kgpm3 = baseRho_kgpm3;
+		InitialSabp_kPa = initialSABP_kPa;
+		
+		TargetBHP = targetBHP;
+		// After engine init we can estimate slug pit gain
 
 		// 🔐 Initialize REALTIME engine (must be before any GetStatus/preview)
 		_engine.Initialize(
@@ -63,6 +109,16 @@ public partial class TripStepBuilderViewModel : ObservableObject
 			parcelVol_m3: parcelVol_m3
 		);
 
+		// Now that engine is ready, we can populate any derived display values
+		var status = _engine.GetStatus();
+		SlugPitGain_m3 = status.ExpectedPitGainIfOpen_m3;
+		Overbalance = -1;
+		ActualBHP = -1;
+		Overkill_kgpm3 = -1;
+		DeltaBHP = ActualBHP - TargetBHP;
+		Sabp_kPa = status.SABP_kPa;
+		FloatClosed = status.FloatClosed;
+		
 		// …then build the first draft row, compute suggestions, and only then call RefreshStatus()
 		AddStep();
 		Suggest(Drafts[0]);
@@ -107,8 +163,10 @@ public partial class TripStepBuilderViewModel : ObservableObject
 	[RelayCommand]
 	private void DeleteStep(TripStepDraft row)
 	{
-		if (row is null || row.IsLocked) return;
+		if (row is null || row.IsLocked && row.Index == 1) return;
 		Drafts.Remove(row);
+		Drafts[^1].IsLocked = false;
+		RefreshHeader();
 	}
 
 	[RelayCommand]
