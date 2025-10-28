@@ -43,7 +43,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IInstructionBuilderService, InstructionBuilderService>();
         
         // Real-time engine
-        builder.Services.AddSingleton<IRealTimeTripEngine, RealTimeTripEngine>();
+        builder.Services.AddSingleton<IRealTimeTripEngine2, RealTimeTripEngine2>();
         
         builder.Services.AddSingleton<ProjectViewModel>();
 
@@ -98,7 +98,7 @@ public static class MauiProgram
         
         builder.Services.AddSingleton<TripStepBuilderViewModel>(sp =>
             new TripStepBuilderViewModel(
-                sp.GetRequiredService<IRealTimeTripEngine>(),
+                sp.GetRequiredService<IRealTimeTripEngine2>(),
                 sp.GetRequiredService<ProjectState>(),
                 sp.GetRequiredService<TrajectoryService>(),
                 sp.GetRequiredService<DefaultsService>()));

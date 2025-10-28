@@ -6,7 +6,7 @@ public partial class TripStepDraft : ObservableObject
 {
 	// ─── Editable inputs ─────────────────────────────────────
 	[ObservableProperty] private int index;
-	[ObservableProperty] private double pull_m = 90;
+	[ObservableProperty] private double pull_m = 100;
 	[ObservableProperty] private double holdSABP_kPa;
 	[ObservableProperty] private double? topFill_m3;
 	[ObservableProperty] private double? topFillRho_kgpm3;

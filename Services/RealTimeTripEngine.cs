@@ -10,7 +10,7 @@ namespace JoshWellControl.Services
 	{
 		// one-time initialization from a finished simulation’s input
 		void New(NumericalTripModelService.TripInput simInput, IGeometryService geom);
-		
+
 		// 🔧 VM shim: initialize directly from raw pieces
 		void Initialize(
 			Func<double, double> tvdOfMd,
@@ -26,6 +26,7 @@ namespace JoshWellControl.Services
 			double targetESD_TD_kgpm3,
 			double initialSABP_kPa,
 			double parcelVol_m3 = 0.1);
+		
 
 		// UI: prepare/edit a draft step
 		RealTimeTripEngine.DraftStep AddStep(); // creates an editable draft bound to engine "now"
@@ -43,6 +44,10 @@ namespace JoshWellControl.Services
 		// collections for UI
 		ObservableCollection<RealTimeTripEngine.DraftStep> Drafts { get; }
 		ObservableCollection<RealTimeTripEngine.CommitRow> Commits { get; }
+		
+		double HoistSpeed_mpm { get; set; }
+		double SwabSafety { get; set; }
+		void SetSwabEstimator(Func<IReadOnlyList<NumericalTripModelService.Layer>, double, double, double, double, double> f);
 	}
 
 	public sealed class RealTimeTripEngine : IRealTimeTripEngine
@@ -51,6 +56,21 @@ namespace JoshWellControl.Services
 		private const double EPS = 1e-9;
 		private bool _didInitialEqualization = false;
 		private double _initialPitGain_m3 = 0.0;
+		
+		// Optional swab estimator provided by the VM/app layer.
+		// Return the estimated swab drop (kPa) at the bit for a given hoist step.
+		public Func<
+			IReadOnlyList<NumericalTripModelService.Layer>, // annulus layers (current)
+			double,                                         // oldBitMD (before hoist)
+			double,                                         // pullLen_m (dL)
+			double,                                         // hoistSpeed_mpm
+			double                                          // safetyFactor (e.g., 1.0..1.2)
+			, double>? _swabEstimator;
+
+		public double HoistSpeed_mpm { get; set; } = 10.0;   // tune from UI if you like
+		public double SwabSafety { get; set; } = 1.1;        // mimic sim’s 1.1
+		public void SetSwabEstimator(Func<IReadOnlyList<NumericalTripModelService.Layer>, double, double, double, double, double> f)
+			=> _swabEstimator = f;
 
 		// ----------------- public DTOs -----------------
 		public sealed class DraftStep
@@ -86,12 +106,12 @@ namespace JoshWellControl.Services
 			double PitGainFromPulse_m3,
 			double Tanks_m3
 		);
-		
+
 		public sealed record TripStepLogRow(
 			int Index,
 			double OldBitMD_m,
 			double BitMD_m,
-			bool   FloatClosed,
+			bool FloatClosed,
 			string FloatIntent,
 			double PstrBit_kPa,
 			double PannBit_kPa,
@@ -153,77 +173,77 @@ namespace JoshWellControl.Services
 		// ----------------- wiring -----------------
 		public void New(NumericalTripModelService.TripInput simInput, IGeometryService geom)
 		{
-		    if (simInput is null) throw new ArgumentNullException(nameof(simInput));
-		    if (geom is null)     throw new ArgumentNullException(nameof(geom));
-		    if (simInput.TvdOfMd is null)
-		        throw new InvalidOperationException(
-		            "TripInput.TvdOfMd must be provided (e.g., md => trajectory.TvdFromMd(md)).");
+			if (simInput is null) throw new ArgumentNullException(nameof(simInput));
+			if (geom is null) throw new ArgumentNullException(nameof(geom));
+			if (simInput.TvdOfMd is null)
+				throw new InvalidOperationException(
+					"TripInput.TvdOfMd must be provided (e.g., md => trajectory.TvdFromMd(md)).");
 
-		    // Wire inputs and basic fields
-		    _simInput = simInput;
-		    _geom = geom;
-		    _tvd = simInput.TvdOfMd;
+			// Wire inputs and basic fields
+			_simInput = simInput;
+			_geom = geom;
+			_tvd = simInput.TvdOfMd;
 
-		    _bitMD = simInput.StartBitMD_m;
-		    _sabp_kPa = simInput.InitialSABP_kPa;
-		    _crack_kPa = simInput.CrackFloatPressure_kPa;
-		    _reseat_kPa = Math.Max(0.0, _crack_kPa * 0.10);                 // same heuristic used elsewhere
-		    _parcelVol_m3 = Math.Max(1e-6, simInput.ParcelVolume_m3);
-		    _targetESD_TD_kgpm3 = simInput.TargetESDAtBit_kgpm3;            // (name kept for compatibility)
+			_bitMD = simInput.StartBitMD_m;
+			_sabp_kPa = simInput.InitialSABP_kPa;
+			_crack_kPa = simInput.CrackFloatPressure_kPa;
+			_reseat_kPa = Math.Max(0.0, _crack_kPa * 0.10); // same heuristic used elsewhere
+			_parcelVol_m3 = Math.Max(1e-6, simInput.ParcelVolume_m3);
+			_targetESD_TD_kgpm3 = simInput.TargetESDAtBit_kgpm3; // (name kept for compatibility)
 
-		    // Build fresh stacks
-		    _str = new NumericalTripModelService.Stack(NumericalTripModelService.Side.String, _geom, _tvd);
-		    _ann = new NumericalTripModelService.Stack(NumericalTripModelService.Side.Annulus, _geom, _tvd);
+			// Build fresh stacks
+			_str = new NumericalTripModelService.Stack(NumericalTripModelService.Side.String, _geom, _tvd);
+			_ann = new NumericalTripModelService.Stack(NumericalTripModelService.Side.Annulus, _geom, _tvd);
 
-		    // Seed base mud everywhere to current bit depth
-		    _str.SeedUniform(simInput.BaseMudDensity_kgpm3, 0.0, _bitMD);
-		    _ann.SeedUniform(simInput.BaseMudDensity_kgpm3, 0.0, _bitMD);
+			// Seed base mud everywhere to current bit depth
+			_str.SeedUniform(simInput.BaseMudDensity_kgpm3, 0.0, _bitMD);
+			_ann.SeedUniform(simInput.BaseMudDensity_kgpm3, 0.0, _bitMD);
 
-		    // Paint slug in STRING from surface to PlaceAtMD (capped at bit)
-		    if (simInput.SlugPlaceAtMD_m > 0 && simInput.SlugDensity_kgpm3 > 0)
-		        NumericalTripModelService.StackOps.PaintInterval(
-		            _str, 0.0, Math.Min(_bitMD, simInput.SlugPlaceAtMD_m), simInput.SlugDensity_kgpm3);
+			// Paint slug in STRING from surface to PlaceAtMD (capped at bit)
+			if (simInput.SlugPlaceAtMD_m > 0 && simInput.SlugDensity_kgpm3 > 0)
+				NumericalTripModelService.StackOps.PaintInterval(
+					_str, 0.0, Math.Min(_bitMD, simInput.SlugPlaceAtMD_m), simInput.SlugDensity_kgpm3);
 
-		    // Reset bookkeeping
-		    _pocket.Clear();
-		    _tanks_m3 = 0.0;
-		    _wasClosedPrev = true;
+			// Reset bookkeeping
+			_pocket.Clear();
+			_tanks_m3 = 0.0;
+			_wasClosedPrev = true;
 
-		    // —— One-time slug equalization at reset (NOT on every suggest/preview) ——
-		    _didInitialEqualization = false;
-		    _initialPitGain_m3 = 0.0;
+			// —— One-time slug equalization at reset (NOT on every suggest/preview) ——
+			_didInitialEqualization = false;
+			_initialPitGain_m3 = 0.0;
 
-		    if (simInput.SlugTotalVolume_m3 > EPS && simInput.SlugDensity_kgpm3 > 0)
-		    {
-		        // Maintain target ESD@TD while pulsing across the bit
-		        double tdTvd = _tvd(_bitMD);
-		        double targetP_TD_kPa = _targetESD_TD_kgpm3 * G * tdTvd / 1000.0;
+			if (simInput.SlugTotalVolume_m3 > EPS && simInput.SlugDensity_kgpm3 > 0)
+			{
+				// Maintain target ESD@TD while pulsing across the bit
+				double tdTvd = _tvd(_bitMD);
+				double targetP_TD_kPa = _targetESD_TD_kgpm3 * G * tdTvd / 1000.0;
 
-		        double sabpLocal = _sabp_kPa; // will be updated parcel-by-parcel
-		        double moved = SlugPulse_Parcels(
-		            _str, _ann, ref sabpLocal,
-		            _bitMD, _reseat_kPa, _parcelVol_m3,
-		            _geom, _tvd, targetP_TD_kPa, _pocket,
-		            enableDebug: false);
+				double sabpLocal = _sabp_kPa; // will be updated parcel-by-parcel
+				double moved = SlugPulse_Parcels(
+					_str, _ann, ref sabpLocal,
+					_bitMD, _reseat_kPa, _parcelVol_m3,
+					_geom, _tvd, targetP_TD_kPa, _pocket,
+					enableDebug: false);
 
-		        _sabp_kPa = sabpLocal;
-		        if (moved > 1e-12)
-		        {
-		            _tanks_m3 += moved;        // pit gain from initial equalization
-		            _initialPitGain_m3 = moved;
-		        }
+				_sabp_kPa = sabpLocal;
+				if (moved > 1e-12)
+				{
+					_tanks_m3 += moved; // pit gain from initial equalization
+					_initialPitGain_m3 = moved;
+				}
 
-		        _didInitialEqualization = true;
-		        _str.EnsureInvariants(_bitMD);
-		        _ann.EnsureInvariants(_bitMD);
-		    }
+				_didInitialEqualization = true;
+				_str.EnsureInvariants(_bitMD);
+				_ann.EnsureInvariants(_bitMD);
+			}
 
-		    // Finalize a pristine snapshot for undo/replay
-		    SaveSnapshot();
+			// Finalize a pristine snapshot for undo/replay
+			SaveSnapshot();
 
-		    // Clear any old UI rows
-		    Drafts.Clear();
-		    Commits.Clear();
+			// Clear any old UI rows
+			Drafts.Clear();
+			Commits.Clear();
 		}
 
 		public DraftStep AddStep()
@@ -277,80 +297,146 @@ namespace JoshWellControl.Services
 		public void CommitStep(DraftStep draft)
 		{
 			if (draft.IsLocked) return;
-			// Apply: SABP, optional top-fill, detect crack + pulse, then hoist, then finalize
+
+			// 0) Start from the user's requested static choke (may be re-tuned later)
 			_sabp_kPa = Math.Max(0.0, draft.HoldSABP_kPa);
 
 			double oldBit = _bitMD;
 			double newBit = Math.Max(0.0, Math.Min(draft.TargetBitMD_m, oldBit));
 			double dL = oldBit - newBit;
 
-			// optional top-fill BEFORE hoist
-			double actualFill = Math.Max(0.0, draft.TopFill_m3 ?? 0.0);
-			double actualFillRho = Math.Max(0.0, draft.TopFillRho_kgpm3 ?? 0.0);
-			if (actualFill > 1e-12 && actualFillRho > 0)
-			{
-				_ann.AddBackfillFromSurface(actualFillRho, actualFill, oldBit);
-				_tanks_m3 = Math.Max(0.0, _tanks_m3 - actualFill);
-			}
+			// Cache requested top-fill (applied later, after hoist/pocket)
+			double requestedFill = Math.Max(0.0, draft.TopFill_m3 ?? 0.0);
+			double requestedFillRho = Math.Max(0.0, draft.TopFillRho_kgpm3 ?? 0.0);
 
-			// Decide float state before changes
+			// 1) Decide float state at OLD bit (before any carve/hoist)
 			double Pann_bit = _ann.PressureAtBit_kPa(_sabp_kPa, oldBit);
 			double Pstr_bit = _str.PressureAtBit_kPa(0.0, oldBit);
 			bool floatClosed = (Pstr_bit <= Pann_bit);
-			bool justCracked = (!floatClosed) && _wasClosedPrev;
 
+			// --- NEW: allow swab to crack the float for this step ---
+			double dL_forStep = Math.Max(0.0, dL);
+			double swab_kPa = 0.0;
+			if (_swabEstimator != null && dL_forStep > 1e-9)
+			{
+				// Estimate the swab drop we’ll see as we start pulling this step
+				swab_kPa = Math.Max(0.0, _swabEstimator(_ann.DebugLayers, oldBit, dL_forStep, HoistSpeed_mpm, SwabSafety));
+			}
+
+			// Dynamic annulus pressure at the bit when hoist begins
+			double Pann_dyn = Math.Max(0.0, Pann_bit - swab_kPa);
+
+			// If it was closed, check whether swab will open it as we start this step
+			bool willCrackWithSwab = (Pstr_bit - Pann_dyn) >= _crack_kPa - 1e-6;
+			bool justCracked = (!floatClosed && _wasClosedPrev) || (floatClosed && _wasClosedPrev && willCrackWithSwab);
+
+			// If swab implies cracking, treat as open for the rest of this step’s logic
+			if (floatClosed && willCrackWithSwab)
+				floatClosed = false;
+
+			// 2) If just cracked, run one parcel pulse (string→annulus) that re-tunes SABP each parcel
 			double pulsePitGain_m3 = 0.0;
 			if (justCracked)
 			{
-				// fire a full parcel pulse (string→annulus) and retune SABP to target@TD each parcel
 				pulsePitGain_m3 = SlugPulseOnceInternal(ref _sabp_kPa, oldBit, _reseat_kPa, _parcelVol_m3, _tvd,
-					_targetESD_TD_kgpm3, false);
+					_targetESD_TD_kgpm3, enableDebug: false);
 				if (pulsePitGain_m3 > 1e-12) _tanks_m3 += pulsePitGain_m3;
 
-				// refresh for this step
+				// Refresh float state after pulse
 				Pann_bit = _ann.PressureAtBit_kPa(_sabp_kPa, oldBit);
 				Pstr_bit = _str.PressureAtBit_kPa(0.0, oldBit);
 				floatClosed = (Pstr_bit <= Pann_bit);
 			}
 
-			// perform the hoist
+			// 3) Perform the hoist and pocket creation (matches simulator ordering)
+			double lenPocket = 0.0;
+			double mPocket = 0.0, vPocket = 0.0;
+
 			if (dL > 1e-12)
 			{
 				if (floatClosed)
 				{
+					// CLOSED: string rides with the pipe (absolute MD shift up); annulus stays in well frame
 					_str.TranslateAllLayersBy(-dL, oldBit);
+
+					// Carve annulus bottom by dL (fluid that will feed the below-bit pocket)
 					var (lenA, mA, vA) = NumericalTripModelService.StackOps.TakeBottomMassByLen(_ann, true, dL, _geom);
-					double vOD = _geom.VolumeOfStringOD_m3(oldBit - dL, oldBit);
+
+					// Wet-pull OD displacement adds to annulus-side contribution this step
+					double vSteelWet_m3 = _geom.VolumeOfStringOD_m3(oldBit - dL, oldBit);
 					double rhoAnn = vA > 1e-12 ? (mA / vA) : EstimateAnnulusRhoNearBit();
-					if (vOD > 1e-12) _ann.InjectParcelAtBit_PushUphole(rhoAnn, vOD, oldBit, _geom);
+					mA += rhoAnn * vSteelWet_m3;
+					vA += vSteelWet_m3;
+
+					mPocket = mA;
+					vPocket = vA;
+					lenPocket = lenA; // ≈ dL
+
+					// Clamp/merge at old bit, then move bit
 					_ann.EnsureInvariants(oldBit);
+
+					_bitMD = newBit;
+					_str.EnsureInvariants(_bitMD);
+					_ann.EnsureInvariants(_bitMD);
+
+					// Append pocket at the NEW bit with the mixed density
+					double rhoMix = (vPocket > 1e-12) ? (mPocket / vPocket) : EstimateAnnulusRhoNearBit();
+					PocketAddBelowBit(_pocket, _bitMD, rhoMix, lenPocket);
 				}
 				else
 				{
+					// OPEN: both sides drain into the pocket; steel is DRY displacement credited to annulus side
 					var (lenS, mS, vS) = NumericalTripModelService.StackOps.TakeBottomMassByLen(_str, false, dL, _geom);
 					var (lenA, mA, vA) = NumericalTripModelService.StackOps.TakeBottomMassByLen(_ann, true, dL, _geom);
-					double vOD = _geom.SteelArea_m2(oldBit) * dL;
+
+					double vSteelDry_m3 = _geom.SteelArea_m2(oldBit) * dL;
 					double rhoAnn = vA > 1e-12 ? (mA / vA) : EstimateAnnulusRhoNearBit();
-					mA += rhoAnn * vOD;
-					vA += vOD;
+					mA += rhoAnn * vSteelDry_m3;
+					vA += vSteelDry_m3;
 
-					double rhoMix = (vS + vA) > 1e-12 ? (mS + mA) / (vS + vA) : rhoAnn;
-					PocketAddBelowBit(_pocket, oldBit - dL, rhoMix, dL);
+					mPocket = mA + mS;
+					vPocket = vA + vS;
+					lenPocket = Math.Min(lenA, lenS); // ≈ dL
 
-					_ann.AdjustBit(newBit);
-					_str.AdjustBit(newBit);
-					_ann.EnsureInvariants(newBit);
+					// Move bit and re-anchor both stacks (flows exchanged already at bit)
+					_bitMD = newBit;
+					_ann.AdjustBit(_bitMD);
+					_str.AdjustBit(_bitMD);
+					_ann.EnsureInvariants(_bitMD);
+					_str.EnsureInvariants(_bitMD);
+
+					// Append pocket at the NEW bit
+					double rhoMix = (vPocket > 1e-12) ? (mPocket / vPocket) : EstimateAnnulusRhoNearBit();
+					PocketAddBelowBit(_pocket, _bitMD, rhoMix, lenPocket);
 				}
 
-				_bitMD = newBit;
-				_str.EnsureInvariants(_bitMD);
-				_ann.EnsureInvariants(_bitMD);
 				_wasClosedPrev = floatClosed;
 			}
 
-			// capture status for the commit row
-			var st = GetStatus();
+			// 4) Apply TOP-FILL from surface *after* hoist/pocket (sim order). This reduces tanks.
+			double actualFill = 0.0;
+			double actualFillRho = 0.0;
+			if (requestedFill > 1e-12 && requestedFillRho > 0.0)
+			{
+				_ann.AddBackfillFromSurface(requestedFillRho, requestedFill, _bitMD);
+				_tanks_m3 = Math.Max(0.0, _tanks_m3 - requestedFill);
+				_ann.EnsureInvariants(_bitMD);
+				actualFill = requestedFill;
+				actualFillRho = requestedFillRho;
+			}
 
+			// 5) Recompute static SABP now to hit target ESD@TD with the updated columns (like the sim)
+			{
+				double tdTvd = _tvd(_bitMD);
+				double targetP_TD_kPa = _targetESD_TD_kgpm3 * G * tdTvd / 1000.0;
+				var totalsAnn = SumRowsAboveBit(_ann, _bitMD, _tvd, _geom);
+				var totalsPok = SumPocket(_pocket, _bitMD, _tvd);
+				double sabpStatic = Math.Max(0.0, targetP_TD_kPa - totalsPok.dP_kPa - totalsAnn.dP_kPa);
+				_sabp_kPa = sabpStatic;
+			}
+
+			// 6) Capture status for the commit row
+			var st = GetStatus();
 			Commits.Add(new CommitRow(
 				Index: Commits.Count + 1,
 				OldBitMD_m: oldBit,
@@ -786,7 +872,7 @@ namespace JoshWellControl.Services
 // --- 🔧 SHIMS FOR VIEWMODEL COMPATIBILITY --- //
 
 		public void Initialize(
-			Func<double,double> tvdOfMd,
+			Func<double, double> tvdOfMd,
 			IGeometryService geom,
 			double bitMD,
 			double shoeTvd_m,
@@ -877,7 +963,7 @@ namespace JoshWellControl.Services
 				Tanks_m3: s.Tanks_m3
 			);
 		}
-		
+
 		public StepPreview GetHelpersFor(double targetBitMD_m, double holdSABP_kPa)
 		{
 			// clamp target

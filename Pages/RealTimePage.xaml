@@ -4,8 +4,15 @@
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:vm="clr-namespace:JoshWellControl.ViewModels"
+    xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
     x:Name="RootPage"
     Title="Trip Record">
+
+    <ContentPage.Resources>
+        <ResourceDictionary xmlns:conv="clr-namespace:JoshWellControl.Converters">
+            <conv:InverseBoolConverter x:Key="InverseBoolConverter" />
+        </ResourceDictionary>
+    </ContentPage.Resources>
 
     <!-- Toolbar -->
     <ContentPage.ToolbarItems>
@@ -94,84 +101,142 @@
         </Frame>
 
         <!-- Draft Rows -->
-        <CollectionView Grid.Row="2"
-                        ItemsSource="{Binding Drafts}"
-                        SelectionMode="None"
-                        ItemsLayout="VerticalList">
+        <VerticalStackLayout Grid.Row="2" Spacing="6">
+            <Label Text="Tip: Changing Pull/Fill/ρ auto-updates the suggested Fill and SABP. Press Preview to see post-pulse ESD and expected pit gain; Lock to commit."
+                   FontSize="12" TextColor="{DynamicResource SecondaryTextColor}" />
 
-            <CollectionView.ItemTemplate>
-                <DataTemplate>
-                    <SwipeView>
-                        <SwipeView.RightItems>
-                            <SwipeItem Text="Delete"
-                                       BackgroundColor="{DynamicResource SystemRedColor}"
-                                       Command="{Binding BindingContext.DeleteStepCommand, Source={x:Reference RootPage}}"
-                                       CommandParameter="{Binding .}" />
-                        </SwipeView.RightItems>
+            <CollectionView ItemsSource="{Binding Drafts}"
+                            SelectionMode="None"
+                            ItemsLayout="VerticalList"
+                            VerticalScrollBarVisibility="Always">
 
-                        <Frame Padding="12" CornerRadius="12" HasShadow="False">
-                            <Grid ColumnSpacing="10" RowSpacing="8"
-                                  ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*"
-                                  RowDefinitions="Auto,Auto,Auto">
+                <CollectionView.ItemTemplate>
+                    <DataTemplate>
+                        <SwipeView>
+                            <SwipeView.RightItems>
+                                <SwipeItem Text="Delete"
+                                           BackgroundColor="{DynamicResource SystemRedColor}"
+                                           Command="{Binding BindingContext.DeleteStepCommand, Source={x:Reference RootPage}}"
+                                           CommandParameter="{Binding .}" />
+                            </SwipeView.RightItems>
 
-                                <!-- Row header -->
-                                <Label Grid.ColumnSpan="8"
-                                       Text="{Binding Index, StringFormat='Step {0} (Draft)'}"
-                                       FontAttributes="Bold"/>
+                            <Frame Padding="12" CornerRadius="12" HasShadow="False">
+                                <Grid ColumnSpacing="10" RowSpacing="8"
+                                      ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*"
+                                      RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
 
-                                <!-- Inputs -->
-                                <Label Grid.Row="1" Grid.Column="0" Text="Pull (m)" VerticalOptions="Center"/>
-                                <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
-                                       Text="{Binding Pull_m, Mode=TwoWay}"
-                                       IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+                                    <!-- Row header -->
+                                    <Label Grid.ColumnSpan="8"
+                                           Text="{Binding Index, StringFormat='Step {0} (Draft)'}"
+                                           FontAttributes="Bold"/>
 
-                                <Label Grid.Row="1" Grid.Column="2" Text="Fill (m³)" VerticalOptions="Center"/>
-                                <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
-                                       Text="{Binding TopFill_m3, Mode=TwoWay}"
-                                       IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+                                    <!-- Inputs -->
+                                    <Label Grid.Row="1" Grid.Column="0" Text="Pull (m)" VerticalOptions="Center"/>
+                                    <Entry Grid.Row="1" Grid.Column="1" Keyboard="Numeric"
+                                           Text="{Binding Pull_m, Mode=TwoWay}"
+                                           IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}">
+                                        <Entry.Behaviors>
+                                            <toolkit:EventToCommandBehavior EventName="TextChanged"
+                                                                              Command="{Binding BindingContext.SuggestCommand, Source={x:Reference RootPage}}"
+                                                                              CommandParameter="{Binding .}" />
+                                        </Entry.Behaviors>
+                                    </Entry>
 
-                                <Label Grid.Row="1" Grid.Column="4" Text="Fill ρ (kg/m³)" VerticalOptions="Center"/>
-                                <Entry Grid.Row="1" Grid.Column="5" Keyboard="Numeric"
-                                       Text="{Binding TopFillRho_kgpm3, Mode=TwoWay}"
-                                       IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+                                    <Label Grid.Row="1" Grid.Column="2" Text="Fill (m³)" VerticalOptions="Center"/>
+                                    <Entry Grid.Row="1" Grid.Column="3" Keyboard="Numeric"
+                                           Text="{Binding TopFill_m3, Mode=TwoWay}"
+                                           IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}">
+                                        <Entry.Behaviors>
+                                            <toolkit:EventToCommandBehavior EventName="TextChanged"
+                                                                              Command="{Binding BindingContext.SuggestCommand, Source={x:Reference RootPage}}"
+                                                                              CommandParameter="{Binding .}" />
+                                        </Entry.Behaviors>
+                                    </Entry>
 
-                                <Label Grid.Row="1" Grid.Column="6" Text="Hold SABP (kPa)" VerticalOptions="Center"/>
-                                <Entry Grid.Row="1" Grid.Column="7" Keyboard="Numeric"
-                                       Text="{Binding HoldSABP_kPa, Mode=TwoWay}"
-                                       IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+                                    <Label Grid.Row="1" Grid.Column="4" Text="Fill ρ (kg/m³)" VerticalOptions="Center"/>
+                                    <Entry Grid.Row="1" Grid.Column="5" Keyboard="Numeric"
+                                           Text="{Binding TopFillRho_kgpm3, Mode=TwoWay}"
+                                           IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}">
+                                        <Entry.Behaviors>
+                                            <toolkit:EventToCommandBehavior EventName="TextChanged"
+                                                                              Command="{Binding BindingContext.SuggestCommand, Source={x:Reference RootPage}}"
+                                                                              CommandParameter="{Binding .}" />
+                                        </Entry.Behaviors>
+                                    </Entry>
 
-                                <!-- Preview / results -->
-                                <Grid Grid.Row="2" Grid.ColumnSpan="8"
-                                      ColumnDefinitions="*,*,*,*,*,*">
-                                    <Label Grid.Column="0" Text="{Binding Prev_FloatIntent, StringFormat='Float: {0}'}"/>
-                                    <Label Grid.Column="1" Text="{Binding Prev_BitMD_m, StringFormat='→ Bit MD: {0:F0} m'}"/>
-                                    <Label Grid.Column="2" Text="{Binding Prev_ExpectedPitGain_m3, StringFormat='Expected Pit +: {0:F2} m³'}"/>
-                                    <Label Grid.Column="3" Text="{Binding Prev_ESD_TD_kgpm3, StringFormat='ESD@TD: {0:F2} kg/m³'}"/>
-                                    <Label Grid.Column="4" Text="{Binding Prev_SABP_kPa, StringFormat='SABP used: {0:F0} kPa'}"/>
-                                    <Label Grid.Column="5" Text="{Binding IsLocked, StringFormat='Locked: {0}'}"/>
+                                    <Label Grid.Row="1" Grid.Column="6" Text="Hold SABP (kPa)" VerticalOptions="Center"/>
+                                    <Entry Grid.Row="1" Grid.Column="7" Keyboard="Numeric"
+                                           Text="{Binding HoldSABP_kPa, Mode=TwoWay}"
+                                           IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}">
+                                        <Entry.Behaviors>
+                                            <toolkit:EventToCommandBehavior EventName="Completed"
+                                                                              Command="{Binding BindingContext.PreviewCommand, Source={x:Reference RootPage}}"
+                                                                              CommandParameter="{Binding .}" />
+                                        </Entry.Behaviors>
+                                    </Entry>
+
+                                    <Grid Grid.Row="2" Grid.ColumnSpan="8" ColumnDefinitions="*,*,*,*" Padding="0,2,0,2">
+                                        <Label Grid.Column="0" Text="{Binding Suggest_Pull_m, StringFormat='Suggest Pull: {0:F0} m'}" />
+                                        <Label Grid.Column="1" Text="{Binding Suggest_TopFill_m3, StringFormat='Suggest Fill: {0:F2} m³'}" />
+                                        <Label Grid.Column="2" Text="{Binding Suggest_TopFillRho_kgpm3, StringFormat='Suggest ρ: {0:F0} kg/m³'}" />
+                                        <Label Grid.Column="3" Text="{Binding Suggest_SABP_kPa, StringFormat='Suggest SABP: {0:F0} kPa'}" />
+                                    </Grid>
+
+                                    <!-- Preview / results -->
+                                    <Grid Grid.Row="3" Grid.ColumnSpan="8"
+                                          ColumnDefinitions="*,*,*,*,*,*">
+                                        <Label Grid.Column="0" Text="{Binding Prev_FloatIntent, StringFormat='Float: {0}'}"/>
+                                        <Label Grid.Column="1" Text="{Binding Prev_BitMD_m, StringFormat='→ Bit MD: {0:F0} m'}"/>
+                                        <Label Grid.Column="2" Text="{Binding Prev_ExpectedPitGain_m3, StringFormat='Expected Pit +: {0:F2} m³'}"/>
+                                        <Label Grid.Column="3" Text="{Binding Prev_ESD_TD_kgpm3, StringFormat='ESD@TD: {0:F2} kg/m³'}"/>
+                                        <Label Grid.Column="4" Text="{Binding Prev_SABP_kPa, StringFormat='SABP used: {0:F0} kPa'}"/>
+                                        <Label Grid.Column="5" Text="{Binding IsLocked, StringFormat='Locked: {0}'}"/>
+                                    </Grid>
+
+                                    <!-- Explain math expander -->
+                                    <toolkit:Expander Grid.Row="4" Grid.ColumnSpan="8" IsExpanded="False">
+                                        <toolkit:Expander.Header>
+                                            <Grid Padding="0" ColumnDefinitions="Auto,*">
+                                                <Label Grid.Column="0" Text="Explain math" FontAttributes="Bold"/>
+                                                <Label Grid.Column="1" Text="(how we computed Fill &amp; SABP)" FontSize="12" HorizontalTextAlignment="End"/>
+                                            </Grid>
+                                        </toolkit:Expander.Header>
+                                        <toolkit:Expander.Content>
+                                            <CollectionView ItemsSource="{Binding ExplainRows}" SelectionMode="None">
+                                                <CollectionView.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Padding="4,2" ColumnDefinitions="2*,*">
+                                                            <Label Grid.Column="0" Text="{Binding Key}"/>
+                                                            <Label Grid.Column="1" Text="{Binding Val}" HorizontalTextAlignment="End"/>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </CollectionView.ItemTemplate>
+                                            </CollectionView>
+                                        </toolkit:Expander.Content>
+                                    </toolkit:Expander>
+
+                                    <!-- Row actions -->
+                                    <HorizontalStackLayout Grid.Row="5" Grid.ColumnSpan="8" Spacing="10">
+                                        <Button Text="Suggest"
+                                                Command="{Binding BindingContext.SuggestCommand, Source={x:Reference RootPage}}"
+                                                CommandParameter="{Binding .}"
+                                                IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+                                        <Button Text="Preview"
+                                                Command="{Binding BindingContext.PreviewCommand, Source={x:Reference RootPage}}"
+                                                CommandParameter="{Binding .}"
+                                                IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+                                        <Button Text="Lock"
+                                                Command="{Binding BindingContext.CommitCommand, Source={x:Reference RootPage}}"
+                                                CommandParameter="{Binding .}"
+                                                IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
+                                    </HorizontalStackLayout>
+
                                 </Grid>
-
-                                <!-- Row actions -->
-                                <HorizontalStackLayout Grid.Row="3" Grid.ColumnSpan="8" Spacing="10">
-                                    <Button Text="Suggest"
-                                            Command="{Binding BindingContext.SuggestCommand, Source={x:Reference RootPage}}"
-                                            CommandParameter="{Binding .}"
-                                            IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
-                                    <Button Text="Preview"
-                                            Command="{Binding BindingContext.PreviewCommand, Source={x:Reference RootPage}}"
-                                            CommandParameter="{Binding .}"
-                                            IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
-                                    <Button Text="Lock"
-                                            Command="{Binding BindingContext.LockCommand, Source={x:Reference RootPage}}"
-                                            CommandParameter="{Binding .}"
-                                            IsEnabled="{Binding IsLocked, Converter={StaticResource InverseBoolConverter}}"/>
-                                </HorizontalStackLayout>
-
-                            </Grid>
-                        </Frame>
-                    </SwipeView>
-                </DataTemplate>
-            </CollectionView.ItemTemplate>
-        </CollectionView>
+                            </Frame>
+                        </SwipeView>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </VerticalStackLayout>
     </Grid>
 </ContentPage>
