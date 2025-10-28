@@ -42,6 +42,7 @@ public partial class StepDraftVM : ObservableObject
 
     [ObservableProperty] private bool isLocked;
     [ObservableProperty] private int? commitIndex;
+    
 
     public ObservableCollection<ExplainRow> ExplainRows { get; } = new();
 
@@ -95,6 +96,7 @@ public partial class TripStepBuilderViewModel : ObservableObject
     [ObservableProperty] private double esdTD_kgpm3;
     [ObservableProperty] private double sabp_kPa;
     [ObservableProperty] private bool floatClosed;
+    
 
     // Useful default for new rows
     public double ActiveDensity_kgpm3 { get; }

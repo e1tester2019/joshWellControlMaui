@@ -21,4 +21,7 @@ public sealed class ProjectState
 
 	// Swab settings (we decided to use SwabInput directly)
 	public SwabInput Swab { get; set; } = new();
+	
+	// ✅ NEW: persisted ECD Mud Cap configuration (design inputs and results)
+	public EcdMudCapState EcdMudCap { get; set; } = new();
 }

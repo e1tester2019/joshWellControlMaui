@@ -18,6 +18,7 @@
 		<ShellContent Title="Simulation" ContentTemplate="{DataTemplate pages:SimulationPage}" />
 		<ShellContent Title="Instructions" ContentTemplate="{DataTemplate pages:InstructionsPage}" />
 		<ShellContent Title="Real-Time Trip" ContentTemplate="{DataTemplate pages:RealTimePage}" />
+		<ShellContent Title="ECD Mud Cap" ContentTemplate="{DataTemplate pages:EcdMudCapPage}"/>
 	</TabBar>
 
 </Shell>

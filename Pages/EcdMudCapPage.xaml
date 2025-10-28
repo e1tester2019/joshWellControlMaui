@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="JoshWellControl.Pages.EcdMudCapPage">
+
+    <ContentPage.Resources>
+        <Style TargetType="Entry">
+            <Setter Property="Keyboard" Value="Numeric" />
+            <Setter Property="WidthRequest" Value="120" />
+        </Style>
+        <Style TargetType="Label">
+            <Setter Property="VerticalTextAlignment" Value="Center" />
+        </Style>
+    </ContentPage.Resources>
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="*">
+        <!-- Inputs -->
+        <Frame Grid.Row="0" Margin="10" Padding="12" HasShadow="True">
+            <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*" RowDefinitions="Auto,Auto">
+                <!-- Row 0 -->
+                <Label Text="Target ESD (kg/m³)" Grid.Row="0" Grid.Column="0" />
+                <Entry Text="{Binding Input.TargetESD_kgpm3}" Grid.Row="0" Grid.Column="1" />
+                <Label Text="Base mud ρ (kg/m³)" Grid.Row="0" Grid.Column="2" />
+                <Entry Text="{Binding Input.BaseMudDensity_kgpm3}" Grid.Row="0" Grid.Column="3" />
+                <Label Text="Slug ρ (kg/m³)" Grid.Row="0" Grid.Column="4" />
+                <Entry Text="{Binding Input.SlugDensity_kgpm3}" Grid.Row="0" Grid.Column="5" />
+                <Label Text="Balancing ρ (kg/m³)" Grid.Row="0" Grid.Column="6" />
+                <Entry Text="{Binding Input.BalancingDensity_kgpm3}" Grid.Row="0" Grid.Column="7" />
+
+                <!-- Row 1 -->
+                <Label Text="Dry-pipe ρ (kg/m³)" Grid.Row="1" Grid.Column="0" />
+                <Entry Text="{Binding Input.DryPipeDensity_kgpm3}" Grid.Row="1" Grid.Column="1" />
+                <Label Text="Control TVD (m)" Grid.Row="1" Grid.Column="2" />
+                <Entry Text="{Binding Input.ControlTVD_m}" Grid.Row="1" Grid.Column="3" />
+                <Label Text="Final slug top TVD (m)" Grid.Row="1" Grid.Column="4" />
+                <Entry Text="{Binding Input.FinalSlugTopTVD_m}" Grid.Row="1" Grid.Column="5" />
+                <Label Text="Step (m)" Grid.Row="1" Grid.Column="6" />
+                <Entry Text="{Binding Input.Step_m}" Grid.Row="1" Grid.Column="7" />
+            </Grid>
+        </Frame>
+
+        <!-- Actions -->
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="10" ColumnSpacing="12">
+            <Button Grid.Column="0" 
+                Text="Design Slug and Volumes"
+                Command="{Binding DesignCommand}" />
+            <Button Grid.Column="1" 
+                Text="Run Simulation"
+                Command="{Binding RunCommand}" />
+            <Button Grid.Column="2" 
+                Text="Clear"
+                Command="{Binding ClearCommand}" />
+            <Label Grid.Column="3"
+                   Text="{Binding Status}" VerticalTextAlignment="Center" />
+            <Button Text="Export CSV"
+                    Grid.Column="4"
+                    Command="{Binding ExportCsvCommand}" />
+        </Grid>
+
+        <!-- Main split: Graphic (left) + Table (right) -->
+        <Grid Grid.Row="2" ColumnDefinitions="2*,3*" RowDefinitions="*">
+            <!-- Graphic -->
+            <Frame Grid.Column="0" Margin="10" Padding="0" HasShadow="True">
+                <GraphicsView
+                    x:Name="gfx"
+                    Drawable="{Binding Drawable}"
+                    HeightRequest="600" />
+            </Frame>
+
+            <!-- Table -->
+            <Frame Grid.Column="1" Margin="10" Padding="0" HasShadow="True">
+                <CollectionView
+                    ItemsSource="{Binding Steps}"
+                    SelectionMode="None">
+                    <CollectionView.Header>
+                        <Grid Padding="8" BackgroundColor="{DynamicResource SecondaryColor}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="100"/>
+                                <ColumnDefinition Width="100"/>
+                                <ColumnDefinition Width="100"/>
+                                <ColumnDefinition Width="100"/>
+                                <ColumnDefinition Width="120"/>
+                                <ColumnDefinition Width="120"/>
+                                <ColumnDefinition Width="120"/>
+                            </Grid.ColumnDefinitions>
+                            <Label Text="Bit MD (m)" Grid.Column="0" FontAttributes="Bold"/>
+                            <Label Text="Bit TVD (m)" Grid.Column="1" FontAttributes="Bold"/>
+                            <Label Text="ESD@Control (kg/m³)" Grid.Column="2" FontAttributes="Bold"/>
+                            <Label Text="ESD@Bit (kg/m³)" Grid.Column="3" FontAttributes="Bold"/>
+                            <Label Text="SABP (kPa)" Grid.Column="4" FontAttributes="Bold"/>
+                            <Label Text="Ann ΔP (kPa)" Grid.Column="5" FontAttributes="Bold"/>
+                            <Label Text="Pocket ΔP (kPa)" Grid.Column="6" FontAttributes="Bold"/>
+                        </Grid>
+                    </CollectionView.Header>
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Padding="8" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="100"/>
+                                    <ColumnDefinition Width="100"/>
+                                    <ColumnDefinition Width="100"/>
+                                    <ColumnDefinition Width="100"/>
+                                    <ColumnDefinition Width="120"/>
+                                    <ColumnDefinition Width="120"/>
+                                    <ColumnDefinition Width="120"/>
+                                </Grid.ColumnDefinitions>
+                                <Label Text="{Binding BitMD_m, StringFormat='{0:F0}'}" Grid.Column="0"/>
+                                <Label Text="{Binding BitTVD_m, StringFormat='{0:F1}'}" Grid.Column="1"/>
+                                <Label Text="{Binding ESDatControl_kgpm3, StringFormat='{0:F0}'}" Grid.Column="2"/>
+                                <Label Text="{Binding ESDatBit_kgpm3, StringFormat='{0:F0}'}" Grid.Column="3"/>
+                                <Label Text="{Binding SABP_kPa, StringFormat='{0:F0}'}" Grid.Column="4"/>
+                                <Label Text="{Binding AnnulusDeltaP_kPa, StringFormat='{0:F0}'}" Grid.Column="5"/>
+                                <Label Text="{Binding PocketDeltaP_kPa, StringFormat='{0:F0}'}" Grid.Column="6"/>
+                            </Grid>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+            </Frame>
+        </Grid>
+
+        <!-- Legend -->
+        <Grid Grid.Row="3" Padding="10" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="16">
+            <StackLayout Orientation="Horizontal">
+                <BoxView WidthRequest="18" HeightRequest="18" Color="#6AA84F"/>
+                <Label Text="Active mud" Margin="6,0,0,0"/>
+            </StackLayout>
+            <StackLayout Grid.Column="1" Orientation="Horizontal">
+                <BoxView WidthRequest="18" HeightRequest="18" Color="#134F5C"/>
+                <Label Text="Annulus slug" Margin="6,0,0,0"/>
+            </StackLayout>
+            <StackLayout Grid.Column="2" Orientation="Horizontal">
+                <BoxView WidthRequest="18" HeightRequest="18" Color="#3D85C6"/>
+                <Label Text="Balancing slug (DP)" Margin="6,0,0,0"/>
+            </StackLayout>
+            <StackLayout Grid.Column="3" Orientation="Horizontal">
+                <BoxView WidthRequest="18" HeightRequest="18" Color="#999999"/>
+                <Label Text="Dry-pipe slug" Margin="6,0,0,0"/>
+            </StackLayout>
+            <StackLayout Grid.Column="4" Orientation="Horizontal">
+                <BoxView WidthRequest="18" HeightRequest="18" Color="#F4CCCC"/>
+                <Label Text="Air gap" Margin="6,0,0,0"/>
+            </StackLayout>
+        </Grid>
+    </Grid>
+</ContentPage>

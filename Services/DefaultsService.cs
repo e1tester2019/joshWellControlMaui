@@ -61,7 +61,26 @@ public sealed class DefaultsService
         state.Settings.BaseMudDensity_kgpm3 = 1330;
         state.Settings.DesiredOverKillDensity_kgpm3 = 20;
         
-        //Swab Settings
+        //ECD Mud Cap
+        // Optional: set sensible defaults for ECD Mud Cap
+        state.EcdMudCap.TargetESD_kgpm3        = 1320;
+        state.EcdMudCap.BaseMudDensity_kgpm3   = 1250;
+        state.EcdMudCap.SlugDensity_kgpm3      = 1800;
+        state.EcdMudCap.BalancingDensity_kgpm3 = 1800;
+        state.EcdMudCap.DryPipeDensity_kgpm3   = 2120;
+
+        state.EcdMudCap.ControlTVD_m           = 2910;
+        state.EcdMudCap.FinalSlugTopTVD_m      = 2040;
+        state.EcdMudCap.Step_m                 = 10;
+
+        state.EcdMudCap.StartBitMD_m           = 4200;
+        state.EcdMudCap.EndBitMD_m             = 0;
+
+        // Leave volumes null so the VM/service can design them
+        state.EcdMudCap.SlugInitialTopTVD_m    = null;
+        state.EcdMudCap.SlugVolume_m3          = null;
+        state.EcdMudCap.BalancingVolume_m3     = null;
+        state.EcdMudCap.DryPipeVolume_m3       = null;
         
         
     }

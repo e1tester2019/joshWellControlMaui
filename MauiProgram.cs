@@ -44,6 +44,8 @@ public static class MauiProgram
         
         // Real-time engine
         builder.Services.AddSingleton<IRealTimeTripEngine2, RealTimeTripEngine2>();
+        builder.Services.AddSingleton<IEcdMudCapCalculatorService, EcdMudCapCalculatorService>();
+
         
         builder.Services.AddSingleton<ProjectViewModel>();
 
@@ -103,6 +105,15 @@ public static class MauiProgram
                 sp.GetRequiredService<TrajectoryService>(),
                 sp.GetRequiredService<DefaultsService>()));
 
+        builder.Services.AddTransient<EcdMudCapViewModel>(sp =>
+            new EcdMudCapViewModel(
+                sp.GetRequiredService<ProjectState>(),
+                sp.GetRequiredService<IEcdMudCapCalculatorService>(),
+                sp.GetRequiredService<DefaultsService>(),
+                sp.GetRequiredService<ITrajectoryService>()// optional per your ctor
+                // IMessenger is optional; VM defaults to WeakReferenceMessenger.Default
+            ));
+
         // -----------------------------
         // Pages (transient)
         // -----------------------------
@@ -115,6 +126,8 @@ public static class MauiProgram
         builder.Services.AddSingleton<SimulationPage>();
         builder.Services.AddSingleton<RealTimePage>();
         builder.Services.AddSingleton<InstructionsPage>();
+        builder.Services.AddTransient<EcdMudCapPage>();
+
         
 
         
