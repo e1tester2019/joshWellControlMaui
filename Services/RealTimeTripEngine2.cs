@@ -95,12 +95,14 @@ namespace JoshWellControl.Services
 		private IReadOnlyList<TripStep>? _simSteps;
 
 		private double _bitMD;
+		private double _tdTvd; // TVD at initial bind (fixed TD reference like the simulator)
 		private double _sabp_kPa;
 		private double _targetESD_TD_kgpm3;
 		private double _crack_kPa, _reseat_kPa;
 		private double _parcelVol_m3;
 		private double _tanks_m3;
 		private bool _wasClosedPrev = true;
+		private readonly SwabEstimatorService _swab = new SwabEstimatorService();
 
 		public IGeometryService Geometry => _geom;
 
@@ -129,6 +131,7 @@ namespace JoshWellControl.Services
 			       throw new ArgumentNullException(nameof(simInput.TvdOfMd), "TripInput.TvdOfMd must be provided.");
 
 			_bitMD = simInput.StartBitMD_m;
+			_tdTvd = _tvd(_bitMD); // fix TD reference to match simulator (constant)
 			_sabp_kPa = Math.Max(0.0, simInput.InitialSABP_kPa);
 			_crack_kPa = Math.Max(0.0, simInput.CrackFloatPressure_kPa);
 			_reseat_kPa = Math.Max(0.0, _crack_kPa * 0.10);
@@ -153,7 +156,7 @@ namespace JoshWellControl.Services
 			// One-time equalization (parcel pulse) at reset, tuned to hold target@TD
 			if (simInput.SlugTotalVolume_m3 > EPS && simInput.SlugDensity_kgpm3 > 0)
 			{
-				double tdTvd = _tvd(_bitMD);
+				double tdTvd = _tdTvd;
 				double targetP_TD_kPa = _targetESD_TD_kgpm3 * G * tdTvd / 1000.0;
 				double sabpLocal = _sabp_kPa;
 
@@ -208,7 +211,16 @@ namespace JoshWellControl.Services
 			// Backfill policy (conservative minimum: avoid influx)
 			double baseRho = InferBaseRho();
 			double fillRho = Math.Max(0.0, req.TopFillRho_kgpm3 ?? baseRho);
-			double minBackfill = closedNow ? wet_m3 : dry_m3;
+			double minBackfill = closedNow ? wet_m3 : dry_m3; // geometry-only need for this pull
+
+			// CREDIT: if we expect a crack+pulse on this step, subtract the predicted pit gain
+			// (the pulse will push that much to surface so you don't need to add it at the choke).
+			// Use the same prediction used for display below.
+			var (pulseCredit_m3, _esdAfterPulse) = PredictOnePulsePitGainAndESD(
+				_str, _ann, _pocket, _bitMD, _sabp_kPa, _reseat_kPa, _parcelVol_m3, _tvd, _geom, _tdTvd, _targetESD_TD_kgpm3);
+			// Only apply the credit if we actually expect to crack from current state.
+			double effectivePulseCredit_m3 = willCrack ? Math.Max(0.0, pulseCredit_m3) : 0.0;
+			minBackfill = Math.Max(0.0, minBackfill - effectivePulseCredit_m3);
 
 			// If the user supplied a specific fill, respect it for preview; otherwise use minimum
 			double fill_m3 = Math.Max(0.0, req.TopFill_m3 ?? minBackfill);
@@ -216,19 +228,61 @@ namespace JoshWellControl.Services
 				aC.AddBackfillFromSurface(fillRho, fill_m3, _bitMD);
 
 			// Compute SABP static to maintain target@TD after this fill (no hoist)
-			double tdTvd = _tvd(_bitMD);
+			double tdTvd = _tdTvd;
 			double targetP_TD_kPa = _targetESD_TD_kgpm3 * G * tdTvd / 1000.0;
 			var totalsAnn = SumRowsAboveBit(aC, _bitMD, _tvd, _geom);
 			var totalsPok = SumPocket(pC, _bitMD, _tvd);
 			double sabpStatic = Math.Max(0.0, targetP_TD_kPa - totalsPok.dP_kPa - totalsAnn.dP_kPa);
 
-			// Swab (placeholder 0 until wired with your SwabEstimatorService in this engine)
+			// Swab using annulus layers after fill (match simulator approach)
 			double swab_kPa = 0.0;
+			try
+			{
+				var layers = new List<JoshWellControl.Services.Layer>();
+				foreach (var dl in aC.DebugLayers)
+				{
+					layers.Add(new JoshWellControl.Services.Layer
+					{
+						Rho_kgpm3 = dl.Rho,
+						TopMD_m = dl.TopMD,
+						BottomMD_m = dl.BottomMD
+					});
+				}
+
+				if (layers.Count > 0)
+				{
+					// Use same defaults as simulator; speed comes from request
+					double theta600 = 84;
+					double theta300 = 48;
+					double hoistSpeed_mpm = Math.Max(0.0, req.HoistSpeed_mpm);
+					double ecc = 1.0;
+					double step_m = 5.0;
+					double sabpSafety = 1.10;
+
+					var est = _swab.EstimateFromLayers_PowerLaw(
+						layers,
+						theta600, theta300,
+						hoistSpeed_mpermin: hoistSpeed_mpm,
+						eccentricityFactor: ecc,
+						step_m: step_m,
+						geom: _geom,
+						traj: null,
+						sabpSafety: sabpSafety
+					);
+
+					swab_kPa = Math.Max(0.0, est.RecommendedSABP_kPa);
+				}
+			}
+			catch
+			{
+				// leave swab_kPa = 0 on any failure
+			}
+
 			double sabpDynamic = Math.Max(0.0, sabpStatic + swab_kPa);
 
 			// Predict pit gain if crack (on a clean clone from *current* columns)
 			var (pitGain_m3, esdAfterPulse) = PredictOnePulsePitGainAndESD(
-				_str, _ann, _pocket, _bitMD, _sabp_kPa, _reseat_kPa, _parcelVol_m3, _tvd, _geom, _targetESD_TD_kgpm3);
+				_str, _ann, _pocket, _bitMD, _sabp_kPa, _reseat_kPa, _parcelVol_m3, _tvd, _geom, _tdTvd, _targetESD_TD_kgpm3);
 
 			// Pocket that would be added *if we hoisted by dL*
 			double pocketLen = dL;
@@ -248,6 +302,7 @@ namespace JoshWellControl.Services
 				("Wet m³", wet_m3.ToString("F3")),
 				("Dry m³", dry_m3.ToString("F3")),
 				("Min backfill m³", minBackfill.ToString("F3")),
+				("Pulse credit m³", effectivePulseCredit_m3.ToString("F3")),
 				("Fill used m³", fill_m3.ToString("F3")),
 				("Fill ρ kg/m³", fillRho.ToString("F1")),
 				("SABP static kPa", sabpStatic.ToString("F0")),
@@ -282,8 +337,7 @@ namespace JoshWellControl.Services
 			EnsureReady();
 
 			// 1) Apply SABP target
-			_sabp_kPa = req.TargetSABP_kPa ?? 0.0;
-
+			_sabp_kPa = req.TargetSABP_kPa ?? plan.SABP_Static_kPa;
 			// 2) Apply top-fill BEFORE hoist
 			double fill_m3 = req.TopFill_m3 ?? 0.0;
 			double fill_rho = req.TopFillRho_kgpm3 ?? 0.0;
@@ -309,7 +363,7 @@ namespace JoshWellControl.Services
 					_str, _ann, ref _sabp_kPa,
 					oldBit, _reseat_kPa, _parcelVol_m3,
 					_geom, _tvd,
-					_targetESD_TD_kgpm3 * G * _tvd(oldBit) / 1000.0,
+					_targetESD_TD_kgpm3 * G * _tdTvd / 1000.0,
 					_pocket, enableDebug: false);
 
 				if (pulsePitGain_m3 > 1e-12) _tanks_m3 += pulsePitGain_m3;
@@ -405,7 +459,7 @@ namespace JoshWellControl.Services
 			EnsureReady();
 
 			double bitTvd = _tvd(_bitMD);
-			double tdTvd = _tvd(_bitMD);
+			double tdTvd = _tdTvd;
 
 			double Pann = _ann.PressureAtBit_kPa(_sabp_kPa, _bitMD);
 			double Pstr = _str.PressureAtBit_kPa(0.0, _bitMD);
@@ -428,8 +482,7 @@ namespace JoshWellControl.Services
 			if (!closed || dP >= _crack_kPa - 1e-6)
 			{
 				(expectedPitGain, expectedESD) = PredictOnePulsePitGainAndESD(
-					_str, _ann, _pocket, _bitMD, _sabp_kPa, _reseat_kPa, _parcelVol_m3, _tvd, _geom,
-					_targetESD_TD_kgpm3);
+					_str, _ann, _pocket, _bitMD, _sabp_kPa, _reseat_kPa, _parcelVol_m3, _tvd, _geom, _tdTvd, _targetESD_TD_kgpm3);
 			}
 
 			return new RealTimeStatus
@@ -632,11 +685,26 @@ namespace JoshWellControl.Services
 			return acc;
 		}
 
-		private static void PocketAddBelowBit(List<NumericalTripModelService.Layer> pocket, double bitMD, double rho,
-			double len)
+		private static void PocketAddBelowBit(List<NumericalTripModelService.Layer> pocket, double bitMD, double rho, double len)
 		{
 			if (len <= EPS) return;
-			pocket.Add(new NumericalTripModelService.Layer { Rho = rho, TopMD = bitMD, BottomMD = bitMD + len });
+			double top = bitMD;
+			double bot = bitMD + len;
+
+			if (pocket.Count > 0)
+			{
+				var last = pocket[^1];
+				bool contiguous = Math.Abs(last.BottomMD - top) < 1e-9;
+				bool sameRho   = Math.Abs(last.Rho - rho) < 1e-6;
+				if (contiguous && sameRho)
+				{
+					last.BottomMD = bot;
+					pocket[^1] = last;
+					return;
+				}
+			}
+
+			pocket.Add(new NumericalTripModelService.Layer { Rho = rho, TopMD = top, BottomMD = bot });
 		}
 
 		private static (double pitGain_m3, double esdTD_kgpm3) PredictOnePulsePitGainAndESD(
@@ -644,14 +712,14 @@ namespace JoshWellControl.Services
 			NumericalTripModelService.Stack ann,
 			List<NumericalTripModelService.Layer> pocket,
 			double bitMD, double sabp_kPa, double reseat_kPa, double parcelVol_m3,
-			Func<double, double> tvdOfMd, IGeometryService geom, double targetESD_TD_kgpm3)
+			Func<double, double> tvdOfMd, IGeometryService geom, double tdTvdFixed, double targetESD_TD_kgpm3)
 		{
 			var sC = Clone(str);
 			var aC = Clone(ann);
 			var pC = pocket.Select(L => new NumericalTripModelService.Layer
 				{ Rho = L.Rho, TopMD = L.TopMD, BottomMD = L.BottomMD }).ToList();
 
-			double tdTvd = tvdOfMd(bitMD);
+			double tdTvd = tdTvdFixed;
 			double targetP_TD_kPa = targetESD_TD_kgpm3 * G * tdTvd / 1000.0;
 
 			double sabp_local = sabp_kPa;

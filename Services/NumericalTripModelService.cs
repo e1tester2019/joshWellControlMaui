@@ -804,8 +804,7 @@ namespace JoshWellControl.Services
 			var endOfWellTD = tvdOfMd(input.StartBitMD_m);
 
 			#region newLoop
-
-			bool wasClosedPrev = false;
+			bool wasClosedPrev = stringStack.PressureAtBit_kPa(0.0, bitMD) <= annulusStack.PressureAtBit_kPa(sabp_kPa, bitMD);
 			double tdTvd = tvdOfMd(input.StartBitMD_m);
 			double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 /* rename to TargetESDAtTD_kgpm3 later */
 				* 9.81 * tdTvd / 1000.0;
@@ -844,6 +843,13 @@ namespace JoshWellControl.Services
 					Pann_bit = annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD);
 					Pstr_bit = stringStack.PressureAtBit_kPa(0.0, oldBitMD);
 					floatClosed = (Pstr_bit <= Pann_bit);
+
+					System.Diagnostics.Debug.WriteLine(
+					    $"[pulse] moved={movedPulse_m3:F3} m³  sabp={sabp_kPa:F0} kPa  " +
+					    $"Pstr@bit={stringStack.PressureAtBit_kPa(0.0, oldBitMD):F0}  " +
+					    $"Pann@bit={annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD):F0}  " +
+					    $"ΔP={stringStack.PressureAtBit_kPa(0.0, oldBitMD) - annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD):F0}  " +
+					    $"floatClosed={floatClosed}");
 				}
 				
 				// 2) Carve only what actually feeds the pocket for THIS step
@@ -910,7 +916,6 @@ namespace JoshWellControl.Services
 				var sLs = stringStack.DebugLayers;
 				double rhoAtBit = sLs.Count > 0 ? sLs[^1].Rho : input.BaseMudDensity_kgpm3;
 				System.Diagnostics.Debug.WriteLine($"[dbg] bitMD={bitMD:F1}  floatClosed={floatClosed}  rhoAtBit={rhoAtBit:F1}");
-				
 
 				// ...then append the pocket AT THE NEW BIT
 				PocketOps.AddBelowBit(pocketLayers, bitMD, rhoMix, lenPocket);
@@ -918,15 +923,15 @@ namespace JoshWellControl.Services
 				// 4) Surface backfill need for this step (geometry per your rules)
 				double perMeter;
 				if (floatClosed)
-					perMeter = _geom.VolumeOfStringOD_m3(0, dL);
+					perMeter = _geom.VolumeOfStringOD_m3(oldBitMD - dL, oldBitMD);
 				else
-					perMeter = _geom.SteelArea_m2(bitMD) * dL;
-				
+					perMeter = _geom.SteelArea_m2(oldBitMD) * dL;
+
 				double need = perMeter;
 				double needBeforeFill_m3 = need;
 				double usedKillThisStep_m3 = 0.0;
 				double usedBaseThisStep_m3 = 0.0;
-				
+
 				if (pulseSurfaceGain_m3_step > 1e-12)
 				{
 					double credit = Math.Min(need, pulseSurfaceGain_m3_step);
@@ -954,6 +959,12 @@ namespace JoshWellControl.Services
 
 					annulusStack.EnsureInvariants(bitMD);
 				}
+
+				// Recompute bit pressures after pocket & fill so diagnostics match final state of the step
+				Pann_bit = annulusStack.PressureAtBit_kPa(sabp_kPa, bitMD);
+				Pstr_bit = stringStack.PressureAtBit_kPa(0.0, bitMD);
+				System.Diagnostics.Debug.WriteLine($"[sim] bitMD={bitMD:F1} Pstr@bit={Pstr_bit:F0} Pann@bit={Pann_bit:F0} SABP={sabp_kPa:F0}");
+
 				// 5) Pressures and SABP using updated stacks and pocket
 				// double P_ann_toBit_kPa = annulusStack.PressureAtBit_kPa(0.0, bitMD);
 				// double P_pocket_toTD_kPa = PocketOps.PressureToTvd_kPa(pocketLayers, bitMD, tdTvd, tvdOfMd);
@@ -1042,10 +1053,10 @@ namespace JoshWellControl.Services
 					BitMD: bitMD,
 					DL: dL,
 					BitTvd: bitTvd,
-					FloatClosed: floatClosed,
+					FloatClosed: floatClosed, // state at start of step
 					CrackFloat_kPa: input.CrackFloatPressure_kPa,
-					PstrBit_kPa: Pstr_bit,
-					PannBit_kPa: Pann_bit,
+					PstrBit_kPa: Pstr_bit, // now reflects post-fill state at end of step
+					PannBit_kPa: Pann_bit, // now reflects post-fill state at end of step
 					VS: vS, MS: mS, VA: vA, MA: mA,
 					LenPocket: lenPocket,
 					RhoMix: rhoMix,
@@ -1061,7 +1072,6 @@ namespace JoshWellControl.Services
 					BackfillRemaining_m3: Math.Max(0.0, backfillRemaining),
 					SABP_Dynamic_kPa: sabpDyn_kPa, // NEW
 					SwabDropToBit_kPa: swab_kPa // NEW
-
 				);
 
 				var kvs = BuildKVs(state);
