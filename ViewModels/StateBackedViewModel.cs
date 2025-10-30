@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Messaging;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Diagnostics;
 using System.Linq;
 
 namespace JoshWellControl.ViewModels;
@@ -45,6 +46,8 @@ public abstract class StateBackedViewModel : ObservableObject, IDisposable
     }
     
     public virtual void Dispose() => Bus.UnregisterAll(this);
+    protected static void Log(string msg) => Debug.WriteLine($"[SimVM] {DateTime.Now:HH:mm:ss.fff} {msg}");
+
 
 
     // Helpers to safely hook/unhook observable collections
