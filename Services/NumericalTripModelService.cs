@@ -94,20 +94,6 @@ namespace JoshWellControl.Services
 			public double MaxDumpLenPerCrack_m { get; init; } = 0.0; // 0 => use Step_m
 		}
 
-		// -------- Helper methods for pit gain prediction and measured pit gain application --------
-		/// <summary>
-		/// Predict pit gain (m3) for equalization across bit, without mutating stacks.
-		/// </summary>
-		public double PredictPitGain_m3_ForEqualization(Stack stringStack, Stack annulusStack, double sabp_kPa,
-			double bitMD, double slugVolume_m3)
-		{
-			double Pstr = stringStack.PressureAtBit_kPa(0.0, bitMD);
-			double Pann = annulusStack.PressureAtBit_k_pa_safe(sabp_kPa: sabp_kPa, bitMD: bitMD);
-			if (Pann <= EPS) return 0.0;
-			double vol = (Pstr / Pann - 1.0) * Math.Max(0.0, slugVolume_m3);
-			return Math.Max(0.0, vol);
-		}
-
 		/// <summary>
 		/// Apply a measured pit gain to the STRING only (annulus unchanged).
 		/// </summary>
@@ -744,9 +730,6 @@ namespace JoshWellControl.Services
 		public static string f2(double x) => x.ToString("F2");
 		public static string f3(double x) => x.ToString("F3");
 
-		public static double EcdFrom(double pressure_kPa, double tvd_m)
-			=> tvd_m <= 1e-6 ? 0.0 : (pressure_kPa * 1000.0) / (G * tvd_m);
-
 		// -------- Core Run --------
 		public List<TripStep> Run(TripInput input, IGeometryService _geom)
 		{
@@ -1344,7 +1327,7 @@ namespace JoshWellControl.Services
 		/// treats them as pit-gain (surface), and inserts air at top. ANNULUS unchanged. Stops when Pstr ≤ Pann or
 		/// we have moved up to 'slugVolume' or no STRING volume remains near the bit.
 		/// </summary>
-		public void EqualizeAcrossBit_Once_Parcels(
+		public static void EqualizeAcrossBit_Once_Parcels(
 			Stack str, Stack ann, ref double sabp_kPa, double bitMD,
 			double slugVolume_m3, double parcelVol_m3, bool dbgEnable, IGeometryService geom)
 		{
