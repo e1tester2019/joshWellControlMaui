@@ -26,9 +26,7 @@ public sealed partial class SimulationViewModel : StateBackedViewModel
 	public bool CanExport => _lastExport is not null;
 	
 	private sealed record TripRunExportBundle(TripRunInputSnapshot Input, TripRunAnalyzer.TripRunRecommendation Recommendation, IReadOnlyList<TripStep> Steps);
-
-	private static void Log(string msg) => Debug.WriteLine($"[SimVM] {DateTime.Now:HH:mm:ss.fff} {msg}");
-
+	
 	private readonly INumericalTripModelService _engine;
 	private readonly TrajectoryService _trajectory;
 
