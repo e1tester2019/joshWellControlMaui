@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:viewModels="clr-namespace:JoshWellControl.ViewModels"
+             xmlns:models="clr-namespace:JoshWellControl.Models"
+             x:Class="JoshWellControl.Pages.ECDStepDetailsPage"
+             Title="Step Details"
+             x:DataType="viewModels:ECDStepsRowVM">
+	<Grid RowDefinitions="Auto,Auto" Padding="16" RowSpacing="12">
+		<ScrollView Grid.Row="1">
+			<Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+				<Grid Grid.Column="0" RowDefinitions="Auto,*">
+					<VerticalStackLayout Grid.Row="0"
+					                     BindableLayout.ItemsSource="{Binding Step.Details}">
+						<BindableLayout.ItemTemplate>
+							<DataTemplate x:DataType="models:DebugKV">
+								<Grid ColumnDefinitions="150,*" ColumnSpacing="8" Padding="0,4">
+									<Label Text="{Binding Key}" FontAttributes="Bold"/>
+									<Label Grid.Column="1" Text="{Binding Value}"></Label>
+								</Grid>
+							</DataTemplate>
+						</BindableLayout.ItemTemplate>
+					</VerticalStackLayout>
+					<GraphicsView Grid.Row="1" Grid.RowSpan="3" x:Name="WellView"/>
+				</Grid>
+				<Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto">
+									<!-- Layers (Pocket) -->
+					<VerticalStackLayout Grid.Row="0" Spacing="8">
+						<Label Text="Layers (Pocket)" FontAttributes="Bold"/>
+						<!-- Totals -->
+						<Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="5">
+							<Label Text="TVD:" />
+							<Label Grid.Column="1" Text="{Binding Step.TotalsPocket.TVD_m, TargetNullValue=—, StringFormat='{0:F1} m'}" />
+							<Label Grid.Column="2" Text="Hydrostatic:" />
+							<Label Grid.Column="3" Text="{Binding Step.TotalsPocket.DeltaP_kPa, TargetNullValue=—, StringFormat='{0:F1} kPa'}" />
+						</Grid>
+						<Grid ColumnDefinitions="*,*,*,*,*,*,*">
+							<Label Text="Side" />
+							<Label Grid.Column="1" Text="Top MD" FontAttributes="Bold" />
+							<Label Grid.Column="2" Text="Bot MD" FontAttributes="Bold" />
+							<Label Grid.Column="3" Text="Top TVD" FontAttributes="Bold" />
+							<Label Grid.Column="4" Text="Bot TVD" FontAttributes="Bold" />
+							<Label Grid.Column="5" Text="ρ (kg/m³)" FontAttributes="Bold" />
+							<Label Grid.Column="6" Text="ΔhP (kPa)" FontAttributes="Bold" />
+						</Grid>
+						<VerticalStackLayout BindableLayout.ItemsSource="{Binding Step.LayersPocket}">
+							<BindableLayout.ItemTemplate>
+								<DataTemplate x:DataType="models:LayerRow">
+									<Grid ColumnDefinitions="*,*,*,*,*,*,*">
+										<Label Text="{Binding Side}" />
+										<Label Grid.Column="1" Text="{Binding TopMD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="2" Text="{Binding BottomMD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="3" Text="{Binding TopTVD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="4" Text="{Binding BottomTVD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="5" Text="{Binding Rho_kgpm3, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="6" Text="{Binding DeltaHydroStaticPressure_kPa, StringFormat='{}{0:F1}'}" />
+									</Grid>
+								</DataTemplate>
+							</BindableLayout.ItemTemplate>
+						</VerticalStackLayout>
+					</VerticalStackLayout>
+					<!-- Layers (String) -->
+					<VerticalStackLayout Grid.Row="1" Spacing="8">
+						<Label Text="Layers (String)" FontAttributes="Bold" />
+						<!-- Totals -->
+						<Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="5" >
+							<Label Text="TVD:" />
+							<Label Grid.Column="1" Text="{Binding Step.TotalsString.TVD_m, TargetNullValue=—, StringFormat='{0:F1} m'}" />
+							<Label Grid.Column="2" Text="Hydrostatic:" />
+							<Label Grid.Column="3" Text="{Binding Step.TotalsString.DeltaP_kPa, TargetNullValue=—, StringFormat='{0:F1} kPa'}" />
+						</Grid>
+						<Grid ColumnDefinitions="*,*,*,*,*,*,*">
+							<Label Text="Side" />
+							<Label Grid.Column="1" Text="Top MD" FontAttributes="Bold" />
+							<Label Grid.Column="2" Text="Bot MD" FontAttributes="Bold" />
+							<Label Grid.Column="3" Text="Top TVD" FontAttributes="Bold" />
+							<Label Grid.Column="4" Text="Bot TVD" FontAttributes="Bold" />
+							<Label Grid.Column="5" Text="ρ (kg/m³)" FontAttributes="Bold" />
+							<Label Grid.Column="6" Text="ΔhP (kPa)" FontAttributes="Bold" />
+						</Grid>
+						<VerticalStackLayout BindableLayout.ItemsSource="{Binding Step.LayersString}">
+							<BindableLayout.ItemTemplate>
+								<DataTemplate x:DataType="models:LayerRow">
+									<Grid ColumnDefinitions="*,*,*,*,*,*,*">
+										<Label Text="{Binding Side}" />
+										<Label Grid.Column="1" Text="{Binding TopMD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="2" Text="{Binding BottomMD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="3" Text="{Binding TopTVD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="4" Text="{Binding BottomTVD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="5" Text="{Binding Rho_kgpm3, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="6" Text="{Binding DeltaHydroStaticPressure_kPa, StringFormat='{}{0:F1}'}" />
+									</Grid>
+								</DataTemplate>
+							</BindableLayout.ItemTemplate>
+						</VerticalStackLayout>
+					</VerticalStackLayout>
+					<!-- Layers (Annulus) -->
+					<VerticalStackLayout Grid.Row="2" Spacing="8">
+						<Label Text="Layers (Annulus)" FontAttributes="Bold"/>
+						<!-- Totals -->
+						<Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="5">
+							<Label Text="TVD:" />
+							<Label Grid.Column="1" Text="{Binding Step.TotalsAnnulus.TVD_m, TargetNullValue=—, StringFormat='{0:F1} m'}" />
+							<Label Grid.Column="2" Text="Hydrostatic:" />
+							<Label Grid.Column="3" Text="{Binding Step.TotalsAnnulus.DeltaP_kPa, TargetNullValue=—, StringFormat='{0:F1} kPa'}" />
+						</Grid>
+						<Grid ColumnDefinitions="*,*,*,*,*,*,*">
+							<Label Text="Side" />
+							<Label Grid.Column="1" Text="Top MD" FontAttributes="Bold" />
+							<Label Grid.Column="2" Text="Bot MD" FontAttributes="Bold" />
+							<Label Grid.Column="3" Text="Top TVD" FontAttributes="Bold" />
+							<Label Grid.Column="4" Text="Bot TVD" FontAttributes="Bold" />
+							<Label Grid.Column="5" Text="ρ (kg/m³)" FontAttributes="Bold" />
+							<Label Grid.Column="6" Text="ΔhP (kPa)" FontAttributes="Bold" />
+						</Grid>
+						<VerticalStackLayout BindableLayout.ItemsSource="{Binding Step.LayersAnnulus}">
+							<BindableLayout.ItemTemplate>
+								<DataTemplate x:DataType="models:LayerRow">
+									<Grid ColumnDefinitions="*,*,*,*,*,*,*">
+										<Label Text="{Binding Side}" />
+										<Label Grid.Column="1" Text="{Binding TopMD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="2" Text="{Binding BottomMD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="3" Text="{Binding TopTVD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="4" Text="{Binding BottomTVD, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="5" Text="{Binding Rho_kgpm3, StringFormat='{}{0:F1}'}" />
+										<Label Grid.Column="6" Text="{Binding DeltaHydroStaticPressure_kPa, StringFormat='{}{0:F1}'}" />
+									</Grid>
+								</DataTemplate>
+							</BindableLayout.ItemTemplate>
+						</VerticalStackLayout>
+					</VerticalStackLayout>
+				</Grid>
+			</Grid>
+		</ScrollView>
+		<Grid Grid.Row="2">
+			<Button Grid.Column="0" Text="Previous" Command="{Binding PreviousStepCommand}" HorizontalOptions="Fill" />
+			<Button Grid.Column="1" Text="Close" Command="{Binding CloseCommand}" HorizontalOptions="Fill" />
+			<Button Grid.Column="2" Text="Next" Command="{Binding NextStepCommand}" HorizontalOptions="Fill" />
+		</Grid>
+	</Grid>
+</ContentPage>
