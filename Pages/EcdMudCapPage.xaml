@@ -2,145 +2,225 @@
 
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             x:Class="JoshWellControl.Pages.EcdMudCapPage">
+             x:Class="JoshWellControl.Pages.EcdMudCapPage"
+             xmlns:viewModel="clr-namespace:JoshWellControl.ViewModels"
+             xmlns:converters="clr-namespace:JoshWellControl.Converters"
+             xmlns:models="clr-namespace:JoshWellControl.Models"
+             x:Name="PageRoot">
+	
+		<ContentPage.Resources>
+		<ResourceDictionary>
+			<converters:BoolToChevronConverter x:Key="BoolToChevronConverter" />
+		</ResourceDictionary>
+	</ContentPage.Resources>
 
-    <ContentPage.Resources>
-        <Style TargetType="Entry">
-            <Setter Property="Keyboard" Value="Numeric" />
-            <Setter Property="WidthRequest" Value="120" />
-        </Style>
-        <Style TargetType="Label">
-            <Setter Property="VerticalTextAlignment" Value="Center" />
-        </Style>
-    </ContentPage.Resources>
+	<ContentPage.ToolbarItems>
+		<ToolbarItem Text="Export JSON" Priority="0" Order="Primary"
+		             Command="{Binding ExportJsonCommand}"
+		             IsEnabled="{Binding CanExport}" />
+		<ToolbarItem Text="Run Continuous Drain Model" Priority="1" Order="Primary"
+		             Command="{Binding RunCommand}"
+		             IsEnabled="{Binding CanRun}" />
+		<ToolbarItem Text="Clear" Priority="2" Order="Secondary"
+		             Command="{Binding ClearCommand}" />
+	</ContentPage.ToolbarItems>
 
-    <Grid RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="*">
-        <!-- Inputs -->
-        <Frame Grid.Row="0" Margin="10" Padding="12" HasShadow="True">
-            <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*" RowDefinitions="Auto,Auto">
-                <!-- Row 0 -->
-                <Label Text="Target ESD (kg/m³)" Grid.Row="0" Grid.Column="0" />
-                <Entry Text="{Binding Input.TargetESD_kgpm3}" Grid.Row="0" Grid.Column="1" />
-                <Label Text="Base mud ρ (kg/m³)" Grid.Row="0" Grid.Column="2" />
-                <Entry Text="{Binding Input.BaseMudDensity_kgpm3}" Grid.Row="0" Grid.Column="3" />
-                <Label Text="Slug ρ (kg/m³)" Grid.Row="0" Grid.Column="4" />
-                <Entry Text="{Binding Input.SlugDensity_kgpm3}" Grid.Row="0" Grid.Column="5" />
-                <Label Text="Balancing ρ (kg/m³)" Grid.Row="0" Grid.Column="6" />
-                <Entry Text="{Binding Input.BalancingDensity_kgpm3}" Grid.Row="0" Grid.Column="7" />
+	<Grid Padding="12" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
 
-                <!-- Row 1 -->
-                <Label Text="Dry-pipe ρ (kg/m³)" Grid.Row="1" Grid.Column="0" />
-                <Entry Text="{Binding Input.DryPipeDensity_kgpm3}" Grid.Row="1" Grid.Column="1" />
-                <Label Text="Control TVD (m)" Grid.Row="1" Grid.Column="2" />
-                <Entry Text="{Binding Input.ControlTVD_m}" Grid.Row="1" Grid.Column="3" />
-                <Label Text="Final slug top TVD (m)" Grid.Row="1" Grid.Column="4" />
-                <Entry Text="{Binding Input.FinalSlugTopTVD_m}" Grid.Row="1" Grid.Column="5" />
-                <Label Text="Step (m)" Grid.Row="1" Grid.Column="6" />
-                <Entry Text="{Binding Input.Step_m}" Grid.Row="1" Grid.Column="7" />
-            </Grid>
-        </Frame>
+		<!-- Header controls -->
+		<Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+			<Label Text="Trip Simulation" FontAttributes="Bold" FontSize="20" Grid.ColumnSpan="2" />
+		</Grid>
 
-        <!-- Actions -->
-        <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="10" ColumnSpacing="12">
-            <Button Grid.Column="0" 
-                Text="Design Slug and Volumes"
-                Command="{Binding DesignCommand}" />
-            <Button Grid.Column="1" 
-                Text="Run Simulation"
-                Command="{Binding RunCommand}" />
-            <Button Grid.Column="2" 
-                Text="Clear"
-                Command="{Binding ClearCommand}" />
-            <Label Grid.Column="3"
-                   Text="{Binding Status}" VerticalTextAlignment="Center" />
-            <Button Text="Export CSV"
-                    Grid.Column="4"
-                    Command="{Binding ExportCsvCommand}" />
-        </Grid>
+		<!-- Validation banner -->
+		<Border Grid.Row="1" StrokeThickness="1" Stroke="{DynamicResource Gray500}" Padding="10"
+		        StrokeShape="RoundRectangle 8">
+			<Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+				<Label Text="Status:" FontAttributes="Bold" />
+				<Label Grid.Column="1" Text="{Binding ValidationMessage}"/>
+			</Grid>
+		</Border>
 
-        <!-- Main split: Graphic (left) + Table (right) -->
-        <Grid Grid.Row="2" ColumnDefinitions="2*,3*" RowDefinitions="*">
-            <!-- Graphic -->
-            <Frame Grid.Column="0" Margin="10" Padding="0" HasShadow="True">
-                <GraphicsView
-                    x:Name="gfx"
-                    Drawable="{Binding Drawable}"
-                    HeightRequest="600" />
-            </Frame>
+		<!-- Results table -->
 
-            <!-- Table -->
-            <Frame Grid.Column="1" Margin="10" Padding="0" HasShadow="True">
-                <CollectionView
-                    ItemsSource="{Binding Steps}"
-                    SelectionMode="None">
-                    <CollectionView.Header>
-                        <Grid Padding="8" BackgroundColor="{DynamicResource SecondaryColor}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="100"/>
-                                <ColumnDefinition Width="100"/>
-                                <ColumnDefinition Width="100"/>
-                                <ColumnDefinition Width="100"/>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="120"/>
-                            </Grid.ColumnDefinitions>
-                            <Label Text="Bit MD (m)" Grid.Column="0" FontAttributes="Bold"/>
-                            <Label Text="Bit TVD (m)" Grid.Column="1" FontAttributes="Bold"/>
-                            <Label Text="ESD@Control (kg/m³)" Grid.Column="2" FontAttributes="Bold"/>
-                            <Label Text="ESD@Bit (kg/m³)" Grid.Column="3" FontAttributes="Bold"/>
-                            <Label Text="SABP (kPa)" Grid.Column="4" FontAttributes="Bold"/>
-                            <Label Text="Ann ΔP (kPa)" Grid.Column="5" FontAttributes="Bold"/>
-                            <Label Text="Pocket ΔP (kPa)" Grid.Column="6" FontAttributes="Bold"/>
-                        </Grid>
-                    </CollectionView.Header>
-                    <CollectionView.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Padding="8" ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="100"/>
-                                    <ColumnDefinition Width="100"/>
-                                    <ColumnDefinition Width="100"/>
-                                    <ColumnDefinition Width="100"/>
-                                    <ColumnDefinition Width="120"/>
-                                    <ColumnDefinition Width="120"/>
-                                    <ColumnDefinition Width="120"/>
-                                </Grid.ColumnDefinitions>
-                                <Label Text="{Binding BitMD_m, StringFormat='{0:F0}'}" Grid.Column="0"/>
-                                <Label Text="{Binding BitTVD_m, StringFormat='{0:F1}'}" Grid.Column="1"/>
-                                <Label Text="{Binding ESDatControl_kgpm3, StringFormat='{0:F0}'}" Grid.Column="2"/>
-                                <Label Text="{Binding ESDatBit_kgpm3, StringFormat='{0:F0}'}" Grid.Column="3"/>
-                                <Label Text="{Binding SABP_kPa, StringFormat='{0:F0}'}" Grid.Column="4"/>
-                                <Label Text="{Binding AnnulusDeltaP_kPa, StringFormat='{0:F0}'}" Grid.Column="5"/>
-                                <Label Text="{Binding PocketDeltaP_kPa, StringFormat='{0:F0}'}" Grid.Column="6"/>
-                            </Grid>
-                        </DataTemplate>
-                    </CollectionView.ItemTemplate>
-                </CollectionView>
-            </Frame>
-        </Grid>
+		<ContentView Grid.Row="2" HorizontalOptions="Fill" WidthRequest="{Binding Source={x:Reference ResultsCV}, Path=Width}">
+			<Grid ColumnDefinitions="*,*,*,*,*,*,*,*,*" Padding="0,15">
+				<Label Text="Bit MD (m)" FontAttributes="Bold" />
+				<Label Grid.Column="1" Text="Bit TVD (m)" FontAttributes="Bold" />
+				<Label Grid.Column="2" Text="ESD @ Bit" FontAttributes="Bold" />
+				<Label Grid.Column="3" Text="ESD @ TD" FontAttributes="Bold" />
+				<Label Grid.Column="4" Text="SABP (kPa)" FontAttributes="Bold" />
+				<Label Grid.Column="5" Text="DABP (kPa)" FontAttributes="Bold" />
+				<Label Grid.Column="6" Text="Swab (kPa)" FontAttributes="Bold" />
+				<Label Grid.Column="7" Text="Backfill Left (m³)" FontAttributes="Bold" />
+				<Label Grid.Column="8" Text="Show Details" FontAttributes="Bold" />
+			</Grid>
+		</ContentView>
+		
+		<CollectionView Grid.Row="3" ItemsSource="{Binding DebugSteps}" x:Name="ResultsCV">
+			<CollectionView.ItemTemplate>
+				<DataTemplate>
+					<Grid ColumnDefinitions="*,*,*,*,*,*,*,*,*" Padding="0,10">
+						<Label Text="{Binding BitMD_m, StringFormat='{}{0:F1}'}" />
+						<Label Grid.Column="1" Text="{Binding BitTVD_m, StringFormat='{}{0:F1}'}" />
+						<Label Grid.Column="2" Text="{Binding ESDatBit_kgpm3, StringFormat='{}{0:F0} kg/m³'}" />
+						<Label Grid.Column="3" Text="{Binding ESDatBottom_kgpm3, StringFormat='{}{0:F0} kg/m³'}" />
+						<Label Grid.Column="4" Text="{Binding SABP_kPa, StringFormat='{}{0:F0}'}" />
+						<Label Grid.Column="5"
+						       Text="{Binding SABP_Dynamic_kPa, StringFormat='{}{0:F0}', TargetNullValue='—', FallbackValue='—'}" />
+						<Label Grid.Column="6"
+						       Text="{Binding SwabDropToBit_kPa, StringFormat='{}{0:F0}', TargetNullValue='—', FallbackValue='—'}" />
+						<Label Grid.Column="7" Text="{Binding BackfillRemaining_m3, StringFormat='{}{0:F2}'}" />
 
-        <!-- Legend -->
-        <Grid Grid.Row="3" Padding="10" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="16">
-            <StackLayout Orientation="Horizontal">
-                <BoxView WidthRequest="18" HeightRequest="18" Color="#6AA84F"/>
-                <Label Text="Active mud" Margin="6,0,0,0"/>
-            </StackLayout>
-            <StackLayout Grid.Column="1" Orientation="Horizontal">
-                <BoxView WidthRequest="18" HeightRequest="18" Color="#134F5C"/>
-                <Label Text="Annulus slug" Margin="6,0,0,0"/>
-            </StackLayout>
-            <StackLayout Grid.Column="2" Orientation="Horizontal">
-                <BoxView WidthRequest="18" HeightRequest="18" Color="#3D85C6"/>
-                <Label Text="Balancing slug (DP)" Margin="6,0,0,0"/>
-            </StackLayout>
-            <StackLayout Grid.Column="3" Orientation="Horizontal">
-                <BoxView WidthRequest="18" HeightRequest="18" Color="#999999"/>
-                <Label Text="Dry-pipe slug" Margin="6,0,0,0"/>
-            </StackLayout>
-            <StackLayout Grid.Column="4" Orientation="Horizontal">
-                <BoxView WidthRequest="18" HeightRequest="18" Color="#F4CCCC"/>
-                <Label Text="Air gap" Margin="6,0,0,0"/>
-            </StackLayout>
-        </Grid>
-    </Grid>
+						<!-- Toggle -->
+						<Button Grid.Column="8" HorizontalOptions="Center" VerticalOptions="Center"
+						        Text="{Binding IsExpanded, Converter={StaticResource BoolToChevronConverter}}"
+						        Command="{Binding ShowDetailsCommand}"
+						        />
+					</Grid>
+				</DataTemplate>
+			</CollectionView.ItemTemplate>
+		</CollectionView>
+	</Grid>
+
+	<!-- <ContentPage.Resources> -->
+    <!--     <Style TargetType="Entry"> -->
+    <!--         <Setter Property="Keyboard" Value="Numeric" /> -->
+    <!--         <Setter Property="WidthRequest" Value="120" /> -->
+    <!--     </Style> -->
+    <!--     <Style TargetType="Label"> -->
+    <!--         <Setter Property="VerticalTextAlignment" Value="Center" /> -->
+    <!--     </Style> -->
+    <!-- </ContentPage.Resources> -->
+    <!-- -->
+    <!-- <Grid RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="*"> -->
+    <!--     ~1~ Inputs @1@ -->
+    <!--     <Frame Grid.Row="0" Margin="10" Padding="12" HasShadow="True"> -->
+    <!--         <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*,Auto,*" RowDefinitions="Auto,Auto"> -->
+    <!--             ~1~ Row 0 @1@ -->
+    <!--             <Label Text="Target ESD (kg/m³)" Grid.Row="0" Grid.Column="0" /> -->
+    <!--             <Entry Text="{Binding Input.TargetESD_kgpm3}" Grid.Row="0" Grid.Column="1" /> -->
+    <!--             <Label Text="Base mud ρ (kg/m³)" Grid.Row="0" Grid.Column="2" /> -->
+    <!--             <Entry Text="{Binding Input.BaseMudDensity_kgpm3}" Grid.Row="0" Grid.Column="3" /> -->
+    <!--             <Label Text="Slug ρ (kg/m³)" Grid.Row="0" Grid.Column="4" /> -->
+    <!--             <Entry Text="{Binding Input.SlugDensity_kgpm3}" Grid.Row="0" Grid.Column="5" /> -->
+    <!--             <Label Text="Balancing ρ (kg/m³)" Grid.Row="0" Grid.Column="6" /> -->
+    <!--             <Entry Text="{Binding Input.BalancingDensity_kgpm3}" Grid.Row="0" Grid.Column="7" /> -->
+    <!-- -->
+    <!--             ~1~ Row 1 @1@ -->
+    <!--             <Label Text="Dry-pipe ρ (kg/m³)" Grid.Row="1" Grid.Column="0" /> -->
+    <!--             <Entry Text="{Binding Input.DryPipeDensity_kgpm3}" Grid.Row="1" Grid.Column="1" /> -->
+    <!--             <Label Text="Control TVD (m)" Grid.Row="1" Grid.Column="2" /> -->
+    <!--             <Entry Text="{Binding Input.ControlTVD_m}" Grid.Row="1" Grid.Column="3" /> -->
+    <!--             <Label Text="Final slug top TVD (m)" Grid.Row="1" Grid.Column="4" /> -->
+    <!--             <Entry Text="{Binding Input.FinalSlugTopTVD_m}" Grid.Row="1" Grid.Column="5" /> -->
+    <!--             <Label Text="Step (m)" Grid.Row="1" Grid.Column="6" /> -->
+    <!--             <Entry Text="{Binding Input.Step_m}" Grid.Row="1" Grid.Column="7" /> -->
+    <!--         </Grid> -->
+    <!--     </Frame> -->
+    <!-- -->
+    <!--     ~1~ Actions @1@ -->
+    <!--     <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="10" ColumnSpacing="12"> -->
+    <!--         <Button Grid.Column="0"  -->
+    <!--             Text="Design Slug and Volumes" -->
+    <!--             Command="{Binding DesignCommand}" /> -->
+    <!--         <Button Grid.Column="1"  -->
+    <!--             Text="Run Simulation" -->
+    <!--             Command="{Binding RunCommand}" /> -->
+    <!--         <Button Grid.Column="2"  -->
+    <!--             Text="Clear" -->
+    <!--             Command="{Binding ClearCommand}" /> -->
+    <!--         <Label Grid.Column="3" -->
+    <!--                Text="{Binding Status}" VerticalTextAlignment="Center" /> -->
+    <!--         <Button Text="Export CSV" -->
+    <!--                 Grid.Column="4" -->
+    <!--                 Command="{Binding ExportCsvCommand}" /> -->
+    <!--     </Grid> -->
+    <!-- -->
+    <!--     ~1~ Main split: Graphic (left) + Table (right) @1@ -->
+    <!--     <Grid Grid.Row="2" ColumnDefinitions="2*,3*" RowDefinitions="*"> -->
+    <!--         ~1~ Graphic @1@ -->
+    <!--         <Frame Grid.Column="0" Margin="10" Padding="0" HasShadow="True"> -->
+    <!--             <GraphicsView -->
+    <!--                 x:Name="gfx" -->
+    <!--                 Drawable="{Binding Drawable}" -->
+    <!--                 HeightRequest="600" /> -->
+    <!--         </Frame> -->
+    <!-- -->
+    <!--         ~1~ Table @1@ -->
+    <!--         <Frame Grid.Column="1" Margin="10" Padding="0" HasShadow="True"> -->
+    <!--             <CollectionView -->
+    <!--                 ItemsSource="{Binding Steps}" -->
+    <!--                 SelectionMode="Single" -->
+    <!--                 SelectedItem="{Binding SelectedStep}"> -->
+    <!--                 <CollectionView.Header> -->
+    <!--                     <Grid Padding="8" BackgroundColor="{DynamicResource SecondaryColor}"> -->
+    <!--                         <Grid.ColumnDefinitions> -->
+    <!--                             <ColumnDefinition Width="100"/> -->
+    <!--                             <ColumnDefinition Width="100"/> -->
+    <!--                             <ColumnDefinition Width="120"/> -->
+    <!--                             <ColumnDefinition Width="120"/> -->
+    <!--                             <ColumnDefinition Width="120"/> -->
+    <!--                             <ColumnDefinition Width="80"/> -->
+    <!--                         </Grid.ColumnDefinitions> -->
+    <!--                         <Label Text="Bit MD (m)" Grid.Column="0" FontAttributes="Bold"/> -->
+    <!--                         <Label Text="Bit TVD (m)" Grid.Column="1" FontAttributes="Bold"/> -->
+    <!--                         <Label Text="ESD@TD (kg/m³)" Grid.Column="2" FontAttributes="Bold"/> -->
+    <!--                         <Label Text="Ann ΔP (kPa)" Grid.Column="3" FontAttributes="Bold"/> -->
+    <!--                         <Label Text="Pocket ΔP (kPa)" Grid.Column="4" FontAttributes="Bold"/> -->
+    <!--                         <Label Text="Details" Grid.Column="5" FontAttributes="Bold" HorizontalTextAlignment="Center"/> -->
+    <!--                     </Grid> -->
+    <!--                 </CollectionView.Header> -->
+    <!--                 <CollectionView.ItemTemplate> -->
+    <!--                     <DataTemplate> -->
+    <!--                         <Grid Padding="8" ColumnSpacing="8"> -->
+    <!--                             <Grid.ColumnDefinitions> -->
+    <!--                                 <ColumnDefinition Width="100"/> -->
+    <!--                                 <ColumnDefinition Width="100"/> -->
+    <!--                                 <ColumnDefinition Width="120"/> -->
+    <!--                                 <ColumnDefinition Width="120"/> -->
+    <!--                                 <ColumnDefinition Width="120"/> -->
+    <!--                                 <ColumnDefinition Width="80"/> -->
+    <!--                             </Grid.ColumnDefinitions> -->
+    <!--                             <Label Text="{Binding BitMD_m, StringFormat='{0:F0}'}" Grid.Column="0"/> -->
+    <!--                             <Label Text="{Binding BitTVD_m, StringFormat='{0:F1}'}" Grid.Column="1"/> -->
+    <!--                             <Label Text="{Binding ESDatTD_kgpm3, StringFormat='{0:F0}'}" Grid.Column="2"/> -->
+    <!--                             <Label Text="{Binding TotalsAnnulus.DeltaP_kPa, StringFormat='{0:F0}'}" Grid.Column="3"/> -->
+    <!--                             <Label Text="{Binding TotalsPocket.DeltaP_kPa, StringFormat='{0:F0}'}" Grid.Column="4"/> -->
+    <!--                             <Button Grid.Column="5" -->
+    <!--                                     Text="🔍" -->
+    <!--                                     Padding="10,4" -->
+    <!--                                     Command="{Binding BindingContext.ShowDetailsCommand, Source={x:Reference PageRoot}}" -->
+    <!--                                     CommandParameter="{Binding .}" /> -->
+    <!--                         </Grid> -->
+    <!--                     </DataTemplate> -->
+    <!--                 </CollectionView.ItemTemplate> -->
+    <!--             </CollectionView> -->
+    <!--         </Frame> -->
+    <!--     </Grid> -->
+    <!-- -->
+    <!--     ~1~ Legend @1@ -->
+    <!--     <Grid Grid.Row="3" Padding="10" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="16"> -->
+    <!--         <StackLayout Orientation="Horizontal"> -->
+    <!--             <BoxView WidthRequest="18" HeightRequest="18" Color="#6AA84F"/> -->
+    <!--             <Label Text="Active mud" Margin="6,0,0,0"/> -->
+    <!--         </StackLayout> -->
+    <!--         <StackLayout Grid.Column="1" Orientation="Horizontal"> -->
+    <!--             <BoxView WidthRequest="18" HeightRequest="18" Color="#134F5C"/> -->
+    <!--             <Label Text="Annulus slug" Margin="6,0,0,0"/> -->
+    <!--         </StackLayout> -->
+    <!--         <StackLayout Grid.Column="2" Orientation="Horizontal"> -->
+    <!--             <BoxView WidthRequest="18" HeightRequest="18" Color="#3D85C6"/> -->
+    <!--             <Label Text="Balancing slug (DP)" Margin="6,0,0,0"/> -->
+    <!--         </StackLayout> -->
+    <!--         <StackLayout Grid.Column="3" Orientation="Horizontal"> -->
+    <!--             <BoxView WidthRequest="18" HeightRequest="18" Color="#999999"/> -->
+    <!--             <Label Text="Dry-pipe slug" Margin="6,0,0,0"/> -->
+    <!--         </StackLayout> -->
+    <!--         <StackLayout Grid.Column="4" Orientation="Horizontal"> -->
+    <!--             <BoxView WidthRequest="18" HeightRequest="18" Color="#F4CCCC"/> -->
+    <!--             <Label Text="Air gap" Margin="6,0,0,0"/> -->
+    <!--         </StackLayout> -->
+    <!--     </Grid> -->
+    <!-- </Grid> -->
 </ContentPage>

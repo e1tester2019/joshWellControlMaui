@@ -1,229 +1,148 @@
-using System;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.IO;
-using System.Runtime.CompilerServices;
-using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using CommunityToolkit.Mvvm.Messaging;
-using JoshWellControl.Drawing;
 using JoshWellControl.Models;
 using JoshWellControl.Services;
 
+
 namespace JoshWellControl.ViewModels
 {
-    public sealed class EcdMudCapViewModel : StateBackedViewModel
+    public sealed partial class EcdMudCapViewModel : StateBackedViewModel
     {
-        private readonly IEcdMudCapCalculatorService _calc;
-        private readonly IGeometryService _geom;
-        private readonly ITrajectoryService _traj;
-
-        // If your ProjectState exposes a TVD sampler/delegate, we’ll use it; otherwise fallback to TVD=MD.
-        private Func<double, double> _tvdOfMd = md => md;
-
-        // ---------- Observable properties ----------
-        public EcdMudCapInput Input { get; } = new();
-
-        private string _status = "Ready.";
-        public string Status
-        {
-            get => _status;
-            set => SetProperty(ref _status, value);
-        }
-
-        public ObservableCollection<EcdMudCapStep> Steps { get; } = new();
-
-        // Exposed for the GraphicsView binding in XAML
-        public EcdMudCapDrawable Drawable { get; }
-
-        // ---------- Commands ----------
-        public IRelayCommand DesignCommand { get; }
-        public IRelayCommand RunCommand { get; }
-        public IRelayCommand ClearCommand { get; }
-        public IRelayCommand ExportCsvCommand { get; }
+        [ObservableProperty] private ObservableCollection<TripStep> steps = new();
+        [ObservableProperty] private ObservableCollection<TripStepRowVM> debugSteps = new();
+        [ObservableProperty] private bool canRun = true;
+        [ObservableProperty] private string validationMessage = "";
+        private readonly INumericalTripModelService _engine;
+        private readonly TrajectoryService _trajectory;
         
-
-        // ---------- Ctor (DI) ----------
-        public EcdMudCapViewModel(
-            ProjectState state,
-            IEcdMudCapCalculatorService calc,
-            DefaultsService? storage = null,
-            ITrajectoryService? traj = null)
-            : base(state, storage)
+        public EcdMudCapViewModel(INumericalTripModelService engine, ProjectState state, TrajectoryService trajectory,
+            DefaultsService storage) : base(state, storage)
         {
-            _calc = calc;
-            _geom = new GeometryService(state.DrillString, state.Annulus);
-            _traj = traj;
-
-            // Drawable pulls latest step state via this accessor
-            Drawable = new EcdMudCapDrawable(() => Steps);
-
-            // Commands
-            DesignCommand = new RelayCommand(OnDesign);
-            RunCommand    = new RelayCommand(OnRun);
-            ClearCommand  = new RelayCommand(OnClear);
-            ExportCsvCommand = new RelayCommand(OnExportCsv);
-            
-            // in EcdMudCapViewModel ctor, after Steps is created
-            Steps.CollectionChanged += (_, __) => InvalidateGraphic();
-        }
-
-        // ---------- Lifecycle ----------
-        public override void Activate()
-        {
-            base.Activate();
-
-            // Try to acquire a TVD-of-MD delegate from ProjectState if available
-            // (replace these checks with your actual state plumbing)
-            _tvdOfMd = md => _traj.TvdOfMd(md);  
-
-            // Populate UI fields from state if you persist them
+            _engine = engine;
+            _trajectory = trajectory;
             LoadFromState();
         }
-
-        public override void Deactivate()
-        {
-            // Persist current UI values back to state
-            FlushToState();
-            Save();
-            base.Deactivate();
-        }
-
-        // ---------- State sync ----------
         public override void LoadFromState()
         {
-            var s = State?.EcdMudCap;
-            if (s == null) return;
-
-            Input.TargetESD_kgpm3        = s.TargetESD_kgpm3;
-            Input.BaseMudDensity_kgpm3   = s.BaseMudDensity_kgpm3;
-            Input.SlugDensity_kgpm3      = s.SlugDensity_kgpm3;
-            Input.BalancingDensity_kgpm3 = s.BalancingDensity_kgpm3;
-            Input.DryPipeDensity_kgpm3   = s.DryPipeDensity_kgpm3;
-
-            Input.ControlTVD_m           = s.ControlTVD_m;
-            Input.FinalSlugTopTVD_m      = s.FinalSlugTopTVD_m;
-            Input.Step_m                 = s.Step_m;
-            Input.StartBitMD_m           = s.StartBitMD_m;
-            Input.EndBitMD_m             = s.EndBitMD_m;
-
-            Input.SlugInitialTopTVD_m    = s.SlugInitialTopTVD_m;
-            Input.SlugVolume_m3          = s.SlugVolume_m3;
-            Input.BalancingVolume_m3     = s.BalancingVolume_m3;
-            Input.DryPipeVolume_m3       = s.DryPipeVolume_m3;
-
-            Status = "Loaded ECD Mud Cap parameters from state.";
+            
         }
-
         public override void FlushToState()
         {
-            var s = State.EcdMudCap ??= new EcdMudCapState();
-
-            s.TargetESD_kgpm3        = Input.TargetESD_kgpm3;
-            s.BaseMudDensity_kgpm3   = Input.BaseMudDensity_kgpm3;
-            s.SlugDensity_kgpm3      = Input.SlugDensity_kgpm3;
-            s.BalancingDensity_kgpm3 = Input.BalancingDensity_kgpm3;
-            s.DryPipeDensity_kgpm3   = Input.DryPipeDensity_kgpm3;
-
-            s.ControlTVD_m           = Input.ControlTVD_m;
-            s.FinalSlugTopTVD_m      = Input.FinalSlugTopTVD_m;
-            s.Step_m                 = Input.Step_m;
-            s.StartBitMD_m           = Input.StartBitMD_m;
-            s.EndBitMD_m             = Input.EndBitMD_m;
-
-            s.SlugInitialTopTVD_m    = Input.SlugInitialTopTVD_m;
-            s.SlugVolume_m3          = Input.SlugVolume_m3;
-            s.BalancingVolume_m3     = Input.BalancingVolume_m3;
-            s.DryPipeVolume_m3       = Input.DryPipeVolume_m3;
+            
         }
 
-        // ---------- Command handlers ----------
-        private void OnDesign()
+        private void Validate()
         {
-            try
+            var inputs = BuildInputs();
+            if (inputs is null)
             {
-                _calc.Design(Input, _geom, _tvdOfMd);
-                Status = $"Designed: Vs≈{Input.SlugVolume_m3:F2} m³, Vb≈{Input.BalancingVolume_m3:F2} m³, " +
-                         $"Vd≈{Input.DryPipeVolume_m3:F2} m³, initialTop≈{Input.SlugInitialTopTVD_m:F0} m TVD";
-                FlushToState(); Save();
+                CanRun = false;
+                ValidationMessage = "Invalid inputs";
+                return;
             }
-            catch (Exception ex)
-            {
-                Status = "Design failed: " + ex.Message;
-            }
+            CanRun = true;
+            ValidationMessage = "Validation passed. But you have not implemented it yet...";
         }
 
-        private void OnRun()
+        private TripInputs BuildInputs() => new TripInputs
         {
-            try
-            {
-                Steps.Clear();
-                var list = _calc.Run(Input, _geom, _tvdOfMd);
-                foreach (var s in list) Steps.Add(s);
-                Status = $"Sim complete: {Steps.Count} steps.";
-                InvalidateGraphic();
-                FlushToState(); Save();
-            }
-            catch (Exception ex)
-            {
-                Status = "Run failed: " + ex.Message;
-            }
-        }
+            Surveys = State.Surveys,
+            DrillString = State.DrillString,
+            Annulus = State.Annulus,
+            Slug = State.Slug,
+            Backfill = State.Backfill,
+            Settings = State.Settings,
+            Window = State.Window,
+            HoleBottomMD_m = State.DrillString.Max(x => x.ToMD_m),
+        };
 
-        private void OnClear()
+        [RelayCommand(CanExecute = nameof(CanRun))]
+        private void Run()
         {
+            Log("Run() — starting ECDMudCapModelService.Run()");
+            
+            var surveys = State.Surveys;
+            _trajectory.SetSurveys(surveys);
+            var geom = new GeometryService(State.DrillString, State.Annulus); // fresh snapshot
+            
             Steps.Clear();
-            Status = "Cleared.";
-            InvalidateGraphic();
-        }
 
-        private void OnExportCsv()
-        {
-            try
+            var results = _engine.RunMudCap( new NumericalTripModelService.TripInput
             {
-                var sb = new StringBuilder();
-                sb.AppendLine("BitMD,BitTVD,ESD@Control,ESD@Bit,SABP,Ann_dP,Pok_dP");
-                foreach (var s in Steps)
-                    sb.AppendLine($"{s.BitMD_m:F1},{s.BitTVD_m:F1},{s.ESDatControl_kgpm3:F1},{s.ESDatBit_kgpm3:F1},{s.SABP_kPa:F0},{s.AnnulusDeltaP_kPa:F0},{s.PocketDeltaP_kPa:F0}");
-
-                var path = Path.Combine(FileSystem.CacheDirectory, $"EcdMudCap_{DateTime.Now:yyyyMMdd_HHmmss}.csv");
-                File.WriteAllText(path, sb.ToString());
-                Status = $"Exported: {path}";
-            }
-            catch (Exception ex)
+                TvdOfMd = md => _trajectory.TvdOfMd(md),
+                ShoeTvd_m = _trajectory.TvdFromMd(State.DrillString.Max(x => x.ToMD_m)),
+                StartBitMD_m = State.Settings.StartMD_m,
+                EndMD_m = State.Settings.EndMD_m,
+                Step_m = State.Settings.Step_m,
+                BaseMudDensity_kgpm3 = State.Settings.BaseMudDensity_kgpm3,
+                SlugDensity_kgpm3 = 1800,
+                SlugPlaceAtMD_m = 221,
+                SlugTotalVolume_m3 = 1.8,
+                BackfillDensity_kgpm3 = 1250,
+                FixedBackfillVolume_m3 = 14.54,
+                SwitchToBaseAfterFixed = false,
+                TargetESDAtBit_kgpm3 = 1320,
+                InitialSABP_kPa = 0,
+                PipeDisplacement_m3 = (from,to) => PipeDispFromSections(State.DrillString, from, to),
+                CrackFloatPressure_kPa = 2100,
+                UseParcelEqualizationAtStart = true,
+                EnableParcelDebug = true,
+            }, geom);
+            
+            Steps = new ObservableCollection<TripStep>(results);
+            Log($"Run() — produced {results.Count} steps.");
+            if (results.Count > 0)
             {
-                Status = "Export failed: " + ex.Message;
+                var last = results[^1];
+                Log($"Run() — end: BitTVD={last.BitTVD_m:F0} m, SABP={last.SABP_kPa:F0} kPa, ESD@TD={last.ESDatTD_kgpm3:F1} kg/m³, ESD@Bit={last.ESDatBit_kgpm3:F1} kg/m³");
             }
-        }
 
-        // ---------- Helpers ----------
-        private void InvalidateGraphic()
+            // Build once, off-UI (or on UI, but in memory first)
+            var vmList = new List<TripStepRowVM>(results.Count);
+
+            for (int i = 0; i < results.Count; i++)
+            {
+                try
+                {
+                    var vm = new TripStepRowVM(results[i])
+                    {
+                        IsMudCap = true
+                    };
+                    vmList.Add(vm);
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"VM build failed at index {i}: {ex}");
+                    throw; // keep this during debugging so you see the real stack
+                }
+            }
+
+            // Now assign to the property the CollectionView binds to
+            DebugSteps = new ObservableCollection<TripStepRowVM>(vmList);
+            OnPropertyChanged(nameof(DebugSteps));
+        }
+        private static double PipeDispFromSections(
+            IReadOnlyList<JoshWellControl.Models.DrillStringSection> sections,
+            double fromMD, double toMD)
         {
-            // GraphicsView will redraw when bound data changes; if you have a message bus for invalidate, fire it here.
-            // Bus.Send(new RedrawRequestMessage()); // example if you use messages
-        }
+            if (toMD < fromMD) (fromMD, toMD) = (toMD, fromMD);
 
-        private static Func<double, double>? TryGetTvdOfMdFromState(ProjectState state)
-        {
-            // Adapt this to your actual state/surveys.
-            // Example patterns:
-            // return state.Trajectory?.GetTvdOfMdDelegate();
-            // or:
-            // return md => state.SurveySampler.TvdAt(md);
-            return null;
-        }
+            double total_m3 = 0.0;
+            foreach (var s in sections)
+            {
+                // overlap of [fromMD,toMD] with this section
+                double a = Math.Max(fromMD, s.FromMD_m);
+                double b = Math.Min(toMD, s.ToMD_m);
+                if (b <= a) continue;
 
-        // Utility: raise property changed
-        private bool SetProperty<T>(ref T storage, T value, [CallerMemberName] string? propertyName = null)
-        {
-            if (Equals(storage, value)) return false;
-            storage = value;
-            OnPropertyChanged(propertyName);
-            return true;
-        }
+                double od_m = (s.Tubular?.OuterDiameter_mm ?? 0) / 1000.0;
+                double id_m = (s.Tubular?.InnerDiameter_mm ?? 0) / 1000.0;
+                double area_m2 = Math.PI * 0.25 * (od_m * od_m - id_m * id_m);
+                total_m3 += area_m2 * (b - a);
+            }
 
-        private void OnPropertyChanged([CallerMemberName] string? name = null)
-            => base.OnPropertyChanged(new PropertyChangedEventArgs(name));
+            return total_m3;
+        }
     }
 }

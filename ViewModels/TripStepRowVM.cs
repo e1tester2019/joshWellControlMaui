@@ -11,7 +11,8 @@ namespace JoshWellControl.ViewModels;
 
 public sealed class TripStepRowVM : INotifyPropertyChanged
 {
-	public TripStep Model { get; }
+	public TripStep Model { get; set; }
+	public bool IsMudCap { get; set; } = false;
 
 	public double BitMD_m                => Model.BitMD_m;
 	public double BitTVD_m               => Model.BitTVD_m;
@@ -48,7 +49,7 @@ public sealed class TripStepRowVM : INotifyPropertyChanged
 
 		ShowDetailsCommand = new Command(async (obj) =>
 		{
-			var vm = new StepDetailsViewModel(Model);
+			var vm = new StepDetailsViewModel(Model, IsMudCap);
 			await Application.Current.MainPage.Navigation.PushModalAsync(new StepDetailsPage { BindingContext = vm }); 
 		});
 	}

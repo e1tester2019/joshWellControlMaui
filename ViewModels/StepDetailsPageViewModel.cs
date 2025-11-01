@@ -15,7 +15,10 @@ namespace JoshWellControl.ViewModels;
 public sealed partial class StepDetailsViewModel : ObservableObject
 {
 	public string Header { get; }
+	public bool IsMudCap { get; set; }
+	
 	[ObservableProperty] private TripStep step = new();
+	
 	
 	public double FixedTdTvd_m { get; set; }
 	
@@ -24,7 +27,7 @@ public sealed partial class StepDetailsViewModel : ObservableObject
 	[RelayCommand]
 	private void NextStep()
 	{
-		var vM = Application.Current.MainPage.Handler.MauiContext.Services.GetRequiredService<SimulationViewModel>();
+		var vM = Application.Current.MainPage.Handler.MauiContext.Services.GetRequiredService<EcdMudCapViewModel>();
 		if (vM == null) return;
 		var index = vM.Steps.IndexOf(Step);
 		if (index != null && index < vM.Steps.Count - 1)
@@ -36,7 +39,7 @@ public sealed partial class StepDetailsViewModel : ObservableObject
 	[RelayCommand]
 	private void PreviousStep()
 	{
-		var vM = Application.Current.MainPage.Handler.MauiContext.Services.GetRequiredService<SimulationViewModel>();
+		var vM = Application.Current.MainPage.Handler.MauiContext.Services.GetRequiredService<EcdMudCapViewModel>();
 		if (vM == null) return;
 		var index = vM.Steps.IndexOf(Step);
 		if (index != null && index > 0)
@@ -45,9 +48,10 @@ public sealed partial class StepDetailsViewModel : ObservableObject
 		}
 	}
 
-	public StepDetailsViewModel(TripStep step)
+	public StepDetailsViewModel(TripStep step, bool isMudCap)
 	{
 		Step = step;
+		IsMudCap = isMudCap;
 		Header = $"MD {step.BitMD_m:F1}  |  TVD {step.BitTVD_m:F1}";
 		CloseCommand = new Command(async () => await Application.Current.MainPage.Navigation.PopModalAsync());
 	}

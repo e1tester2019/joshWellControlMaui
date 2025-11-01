@@ -17,6 +17,7 @@ namespace JoshWellControl.Services
 	public interface INumericalTripModelService
 	{
 		List<TripStep> Run(NumericalTripModelService.TripInput input, IGeometryService geom);
+		List<TripStep> RunMudCap(NumericalTripModelService.TripInput input, IGeometryService geom);
 	}
 
 	public sealed class NumericalTripModelService : INumericalTripModelService
@@ -327,7 +328,10 @@ namespace JoshWellControl.Services
 				// Ensure there's an air slice at MD=0
 				const double RhoAir_kgpm3 = 1.2;
 				if (Ls.Count == 0 || Math.Abs(Ls[0].TopMD) > 1e-9 || Math.Abs(Ls[0].Rho - RhoAir_kgpm3) > 1e-6)
+				{
 					Ls.Insert(0, new Layer { Rho = RhoAir_kgpm3, TopMD = 0.0, BottomMD = 0.0 });
+				}
+					
 
 				// Grow the air slice by addLen
 				Ls[0].BottomMD += addLen;
@@ -581,6 +585,59 @@ namespace JoshWellControl.Services
 		// -------- StackOps (mutations shared by string/annulus) --------
 		public static class StackOps
 		{
+			public static (double len, double mass, double vol) TakeBottomMassByVolume(
+				Stack stack, bool sideAnnulus, double volReq_m3, IGeometryService geom, double tolVol = 1e-6)
+			{
+				var Ls = stack.DebugLayers;
+				if (Ls.Count == 0 || volReq_m3 <= tolVol) return (0, 0, 0);
+
+				double remainingV = volReq_m3;
+				double totLen = 0.0, totVol = 0.0, totMass = 0.0;
+
+				while (remainingV > tolVol && Ls.Count > 0)
+				{
+					var last = Ls[^1];
+					double a = last.TopMD;
+					double b = last.BottomMD;
+					double span = b - a;
+					if (span <= 1e-12) { Ls.RemoveAt(Ls.Count - 1); continue; }
+
+					// If this slice has zero capacity, skip it completely.
+					double sliceVol = sideAnnulus ? geom.VolumeInAnnulus_m3(a, b) : geom.VolumeInString_m3(a, b);
+					if (sliceVol <= 1e-12)
+					{
+						Ls.RemoveAt(Ls.Count - 1);
+						continue;
+					}
+
+					// Binary search the length to get the volume we still need from [a,b].
+					double lo = 0.0, hi = span;
+					for (int it = 0; it < 40; it++)
+					{
+						double mid = 0.5 * (lo + hi);
+						double segTop = b - mid;
+						double segVol = sideAnnulus ? geom.VolumeInAnnulus_m3(segTop, b) : geom.VolumeInString_m3(segTop, b);
+						if (segVol >= remainingV) hi = mid; else lo = mid;
+					}
+
+					double take = hi;
+					double segTop2 = b - take;
+					double segVol2 = sideAnnulus ? geom.VolumeInAnnulus_m3(segTop2, b) : geom.VolumeInString_m3(segTop2, b);
+					double segMass2 = last.Rho * segVol2;
+
+					totLen += take;
+					totVol += segVol2;
+					totMass += segMass2;
+
+					last.BottomMD -= take;
+					if (last.BottomMD - last.TopMD <= 1e-12) Ls.RemoveAt(Ls.Count - 1);
+
+					remainingV = Math.Max(0.0, volReq_m3 - totVol);
+				}
+
+				return (totLen, totMass, totVol);
+			}
+			
 			/// Take exactly `lenReq` from the bottom of a stack, returning (len, mass, vol).
 			public static (double len, double mass, double vol) TakeBottomMassByLen(
 				Stack stack, bool sideAnnulus, double lenReq, IGeometryService geom)
@@ -1128,6 +1185,382 @@ namespace JoshWellControl.Services
 			return results;
 		}
 
+		public List<TripStep> RunMudCap(TripInput input, IGeometryService _geom)
+		{
+			
+			ProjectState projectState =
+				Application.Current.MainPage.Handler.MauiContext.Services.GetService<ProjectState>();
+			var _swab = new SwabEstimatorService();
+			double sabp_kPa = 0.0; // here to not have to rewrite code that is already working for modelling the trip.
+			var tvdOfMd = input.TvdOfMd;
+			
+			double bitMD = input.StartBitMD_m;
+			double step = Math.Max(0.1, input.Step_m);
+			
+			var stringStack = new Stack(Side.String, _geom, tvdOfMd);
+			var annulusStack = new Stack(Side.Annulus, _geom, tvdOfMd);
+
+			// Seed: base mud everywhere
+			stringStack.SeedUniform(input.BaseMudDensity_kgpm3, 0.0, bitMD);
+			annulusStack.SeedUniform(input.BaseMudDensity_kgpm3, 0.0, bitMD);
+			
+			double backfillRemaining = input.FixedBackfillVolume_m3;
+			
+			var results = new List<TripStep>(capacity: (int)Math.Ceiling((bitMD - input.EndMD_m) / step) + 8);
+			
+			var pocketLayers = new List<Layer>();
+			var endOfWellTD = tvdOfMd(input.StartBitMD_m);
+
+			#region testSeeds
+
+			//Dry Pipe Slug
+			StackOps.PaintInterval(stringStack, 0.0, 355,
+				2100);
+			//Balance Slug
+			StackOps.PaintInterval(stringStack, 1595, 1970,
+				1800);
+			//Annulus Slug
+			StackOps.PaintInterval(annulusStack, 1268, 1643,
+				1800);
+			
+			EqualizeAcrossBit_Once_Parcels(stringStack, annulusStack, ref sabp_kPa, bitMD,
+				1.8, input.ParcelVolume_m3, input.EnableParcelDebug, _geom);
+
+			#endregion
+			
+			
+			bool wasClosedPrev = stringStack.PressureAtBit_kPa(0.0, bitMD) <= annulusStack.PressureAtBit_kPa(sabp_kPa, bitMD);
+			double tdTvd = tvdOfMd(input.StartBitMD_m);
+			double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 /* rename to TargetESDAtTD_kgpm3 later */
+				* 9.81 * tdTvd / 1000.0;
+
+			#region tripLoop
+			while (bitMD > input.EndMD_m + 1e-9)
+			{
+				double nextMD = Math.Max(input.EndMD_m, bitMD - step);
+				double dL = bitMD - nextMD;
+				double oldBitMD = bitMD;
+				// 1) Decide float state BEFORE any carve (stacks unchanged here)
+				double Pann_bit = annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD);
+				double Pstr_bit = stringStack.PressureAtBit_kPa(0.0, oldBitMD);
+				bool floatClosed = (Pstr_bit <= Pann_bit);
+				bool justCracked = (!floatClosed) && wasClosedPrev;
+				double pulseSurfaceGain_m3_step = 0.0;
+
+				if (input.UseSlugPulse && justCracked)
+				{
+					// Use 10% of crack as reseat (you already do that in input). Or add a dedicated field if preferred.
+					double reseat_kPa = input.CrackFloatPressure_kPa * 0.1;
+
+					double movedPulse_m3 = SlugPulse_Parcels(
+						stringStack, annulusStack,
+						ref sabp_kPa,
+						oldBitMD,
+						reseat_kPa,
+						input.ParcelVolume_m3,
+						_geom, tvdOfMd,
+						targetP_TD_kPa,
+						pocketLayers,
+						input.EnableParcelDebug);
+
+					pulseSurfaceGain_m3_step += movedPulse_m3;
+
+					// Refresh pressures/state after pulse (may have reseated the float)
+					Pann_bit = annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD);
+					Pstr_bit = stringStack.PressureAtBit_kPa(0.0, oldBitMD);
+					floatClosed = (Pstr_bit <= Pann_bit);
+
+					System.Diagnostics.Debug.WriteLine(
+					    $"[pulse] moved={movedPulse_m3:F3} m³  sabp={sabp_kPa:F0} kPa  " +
+					    $"Pstr@bit={stringStack.PressureAtBit_kPa(0.0, oldBitMD):F0}  " +
+					    $"Pann@bit={annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD):F0}  " +
+					    $"ΔP={stringStack.PressureAtBit_kPa(0.0, oldBitMD) - annulusStack.PressureAtBit_kPa(sabp_kPa, oldBitMD):F0}  " +
+					    $"floatClosed={floatClosed}");
+				}
+				
+				// 2) Carve only what actually feeds the pocket for THIS step
+				double mPocket = 0, vPocket = 0;
+				double lenPocket = 0;
+				double mA = 0, vA = 0, lenA = 0, mS = 0, vS = 0, lenS = 0;
+
+				if (!floatClosed)
+				{
+					// OPEN: both sides drain
+					(lenS, mS, vS) = StackOps.TakeBottomMassByLen(stringStack, false, dL, _geom);
+					(lenA, mA, vA) = StackOps.TakeBottomMassByLen(annulusStack, true, dL, _geom);
+
+					// NEW: steel displacement goes to annulus-side flow
+					double vSteel = _geom.SteelArea_m2(oldBitMD) * dL; // use the span for this step
+					double rhoA = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3; // fallback if vA tiny
+					mA += rhoA * vSteel;
+					vA += vSteel;
+
+					mPocket = mA + mS;
+					vPocket = vA + vS;
+					lenPocket = Math.Min(lenA, lenS); // ≈ dL
+				}
+				else
+				{
+					// CLOSED: only annulus flows to pocket; do NOT carve string
+					(lenA, mA, vA) = StackOps.TakeBottomMassByLen(annulusStack, true, dL, _geom);
+
+					double vSteel = _geom.VolumeOfStringOD_m3(oldBitMD - dL, oldBitMD);
+
+					double rhoA = vA > 1e-12 ? (mA / vA) : input.BaseMudDensity_kgpm3;
+					mA += rhoA * vSteel;
+					vA += vSteel;
+
+					mPocket = mA;
+					vPocket = vA;
+					lenPocket = lenA; // ≈ dL
+				}
+
+				double rhoMix = (vPocket > 1e-12) ? (mPocket / vPocket) : input.BaseMudDensity_kgpm3;
+				// 3) Re-anchor first...
+				bitMD = nextMD;
+
+				if (floatClosed)
+				{
+					// String fluid moves with the pipe in absolute MD (toward surface by -dL).
+					stringStack.TranslateAllLayersBy(-dL, bitMD);
+
+					// Annulus does NOT ride with pipe; it stays in the well frame.
+					// We already carved its bottom and accounted OD displacement into vA/mA.
+					// Just clamp it to the new bit.
+					annulusStack.EnsureInvariants(bitMD);
+				}
+				else
+				{
+					// When OPEN, you carved both sides bottom by dL and added pocket.
+					// Re-anchoring both stacks to the new bit is acceptable in this case,
+					// because flows have been exchanged at the bit for this step.
+					annulusStack.AdjustBit(bitMD);
+					stringStack.AdjustBit(bitMD);
+					annulusStack.EnsureInvariants(bitMD);
+				}
+				
+				var sLs = stringStack.DebugLayers;
+				double rhoAtBit = sLs.Count > 0 ? sLs[^1].Rho : input.BaseMudDensity_kgpm3;
+				System.Diagnostics.Debug.WriteLine($"[dbg] bitMD={bitMD:F1}  floatClosed={floatClosed}  rhoAtBit={rhoAtBit:F1}");
+
+				// ...then append the pocket AT THE NEW BIT
+				PocketOps.AddBelowBit(pocketLayers, bitMD, rhoMix, lenPocket);
+
+				// 4) Surface backfill need for this step (geometry per your rules)
+				double perMeter;
+				if (floatClosed)
+					perMeter = _geom.VolumeOfStringOD_m3(oldBitMD - dL, oldBitMD);
+				else
+					perMeter = _geom.SteelArea_m2(oldBitMD) * dL;
+
+				double need = perMeter;
+				double needBeforeFill_m3 = need;
+				double usedKillThisStep_m3 = 0.0;
+				double usedBaseThisStep_m3 = 0.0;
+
+				if (pulseSurfaceGain_m3_step > 1e-12)
+				{
+					double credit = Math.Min(need, pulseSurfaceGain_m3_step);
+					need -= credit; // the pulse already sent this to pits
+				}
+
+				if (need > 1e-12)
+				{
+					double useKill = Math.Min(need, backfillRemaining);
+					if (!input.SwitchToBaseAfterFixed) useKill = need;
+					if (useKill > 1e-12)
+					{
+						annulusStack.AddBackfillFromSurface(input.BackfillDensity_kgpm3, useKill, bitMD);
+						backfillRemaining -= useKill;
+						need -= useKill;
+						usedKillThisStep_m3 = useKill; // <-- track for BuildKVs
+					}
+
+					if (need > 1e-12 && input.SwitchToBaseAfterFixed)
+					{
+						annulusStack.AddBackfillFromSurface(input.BaseMudDensity_kgpm3, need, bitMD);
+						usedBaseThisStep_m3 = need; // <-- track for BuildKVs
+						need = 0.0;
+					}
+
+					annulusStack.EnsureInvariants(bitMD);
+				}
+
+				// Recompute bit pressures after pocket & fill so diagnostics match final state of the step
+				Pann_bit = annulusStack.PressureAtBit_kPa(sabp_kPa, bitMD);
+				Pstr_bit = stringStack.PressureAtBit_kPa(0.0, bitMD);
+				System.Diagnostics.Debug.WriteLine($"[sim] bitMD={bitMD:F1} Pstr@bit={Pstr_bit:F0} Pann@bit={Pann_bit:F0} SABP={sabp_kPa:F0}");
+
+				// 5) Pressures and SABP using updated stacks and pocket
+				// double P_ann_toBit_kPa = annulusStack.PressureAtBit_kPa(0.0, bitMD);
+				// double P_pocket_toTD_kPa = PocketOps.PressureToTvd_kPa(pocketLayers, bitMD, tdTvd, tvdOfMd);
+
+				// (re)add the TVD coverage diagnostics you used before:
+				double bTVD = tvdOfMd(bitMD);
+				double remainTvd = Math.Max(0, tdTvd - bTVD); // <-- for BuildKVs
+				double pocketTvdCovered = 0.0; // <-- for BuildKVs
+
+				foreach (var L in pocketLayers)
+				{
+					if (L.BottomMD <= bitMD + 1e-9) continue;
+					double a = Math.Max(L.TopMD, bitMD);
+					double b = L.BottomMD;
+					double dv = Math.Max(0.0, tvdOfMd(b) - tvdOfMd(a));
+					pocketTvdCovered += dv;
+				}
+				// 6) ESDs + record (bitMD is already nextMD)
+
+				// NEW: build all three snapshots while stacks are in-scope for this step and use them to determine ECD.
+				var pocketRows = SnapshotPocketBelowBit(pocketLayers, bitMD, tvdOfMd);
+				var annulusRows = SnapshotStackAboveBit(annulusStack, bitMD, tvdOfMd, _geom);
+				var stringRows = SnapshotStackAboveBit(stringStack, bitMD, tvdOfMd, _geom);
+				// NEW: compute totals once
+				var totalsPocket = Sum(pocketRows);
+				var totalsAnnulus = Sum(annulusRows);
+				var totalsString = Sum(stringRows);
+				double sabp_kpa_raw = 0;
+				double swab_kPa = 0;
+				double sabpDyn_kPa = 0;
+
+				if (input.HoldSABPOpen)
+				{
+					sabp_kpa_raw = targetP_TD_kPa - totalsPocket.DeltaP_kPa - totalsAnnulus.DeltaP_kPa;
+				}
+				else
+				{
+					var l = new List<JoshWellControl.Services.Layer>();
+					foreach (var dl in annulusStack.DebugLayers)
+					{
+						l.Add(new JoshWellControl.Services.Layer
+						{
+							Rho_kgpm3 = dl.Rho,
+							TopMD_m = dl.TopMD,
+							BottomMD_m = dl.BottomMD
+						});
+					}
+
+					if (l.Count > 0)
+					{
+						// Use Power-Law with the same 600/300 for all layers
+						double theta600 = 84;
+						double theta300 = 48;
+
+						var est = _swab.EstimateFromLayers_PowerLaw(
+							l,
+							theta600, theta300,
+							hoistSpeed_mpermin: 10, // your sim speed in m/s? convert
+							eccentricityFactor: 1,
+							step_m: 5,
+							geom: _geom,
+							traj: null, // or pass a sampler if you want TVD in the profile
+							sabpSafety: 1.1
+						);
+						swab_kPa = Math.Max(0.0, est.RecommendedSABP_kPa);
+					}
+				}
+
+				double bitTvd = tvdOfMd(bitMD);
+				double esdTD = (totalsPocket.DeltaP_kPa + totalsAnnulus.DeltaP_kPa + sabp_kPa) / 0.00981 / tdTvd;
+				double esdBit = (totalsAnnulus.DeltaP_kPa + sabp_kPa) / bitTvd / 0.00981;
+				double esdShoe = -1;
+
+				esdBit = esdBit > 0 ? esdBit : 0;
+
+				var state = new StepState(
+					OldBitMD: oldBitMD,
+					BitMD: bitMD,
+					DL: dL,
+					BitTvd: bitTvd,
+					FloatClosed: floatClosed, // state at start of step
+					CrackFloat_kPa: input.CrackFloatPressure_kPa,
+					PstrBit_kPa: Pstr_bit, // now reflects post-fill state at end of step
+					PannBit_kPa: Pann_bit, // now reflects post-fill state at end of step
+					VS: vS, MS: mS, VA: vA, MA: mA,
+					LenPocket: lenPocket,
+					RhoMix: rhoMix,
+					PocketTvdCovered: pocketTvdCovered,
+					RemainTvd: remainTvd,
+					P_ann_toBit_kPa: totalsAnnulus.DeltaP_kPa,
+					P_pocket_toTD_kPa: totalsPocket.DeltaP_kPa,
+					TargetP_TD_kPa: targetP_TD_kPa,
+					SABP_kPa: sabp_kPa,
+					NeedBeforeFill_m3: needBeforeFill_m3,
+					UsedKill_m3: usedKillThisStep_m3,
+					UsedBase_m3: usedBaseThisStep_m3,
+					BackfillRemaining_m3: Math.Max(0.0, backfillRemaining),
+					SABP_Dynamic_kPa: sabpDyn_kPa, // NEW
+					SwabDropToBit_kPa: swab_kPa // NEW
+				);
+
+				var kvs = BuildKVs(state);
+				var layers = SnapshotLayers(annulusStack, stringStack, pocketLayers, tvdOfMd, _geom, bitMD);
+
+				var tripStep = new TripStep
+				{
+					BitMD_m = bitMD,
+					BitTVD_m = bitTvd,
+					SABP_kPa = sabp_kPa,
+					SABP_kPa_Raw = sabp_kpa_raw,
+					ShoeTVD_m = input.ShoeTvd_m,
+					BottomTVD_m = endOfWellTD,
+					ESDatBit_kgpm3 = esdBit,
+					ESDatShoe_kgpm3 = esdShoe,
+					BackfillRemaining_m3 = Math.Max(0.0, backfillRemaining),
+					ESDatTD_kgpm3 = esdTD,
+					ESDatBottom_kgpm3 = esdTD,
+					BaseMud_kgpm3 = input.BaseMudDensity_kgpm3,
+					// diagnostics / UI
+					Details = kvs,
+					LayersPocket = pocketRows,
+					LayersAnnulus = annulusRows,
+					LayersString = stringRows,
+					TotalsPocket = totalsPocket,
+					TotalsAnnulus = totalsAnnulus,
+					TotalsString = totalsString,
+					SwabDropToBit_kPa = swab_kPa,
+					SABP_Dynamic_kPa = sabpDyn_kPa
+				};
+				results.Add(tripStep);
+				wasClosedPrev = floatClosed;
+			}
+
+			#endregion
+			#region helperForDebug
+
+			List<DebugKV> BuildKVs(StepState s) => new()
+			{
+				new() { Key = "MD step", Value = $"{f0(s.OldBitMD)} → {f0(s.BitMD)} (dL={f1(s.DL)} m)" },
+				new() { Key = "Bit TVD", Value = $"{f1(s.BitTvd)} m" },
+
+				new() { Key = "Float closed", Value = $"{s.FloatClosed} (crack={f0(s.CrackFloat_kPa)} kPa)" },
+				new() { Key = "Pstr@bit", Value = $"{f0(s.PstrBit_kPa)} kPa" },
+				new() { Key = "Pann@bit", Value = $"{f0(s.PannBit_kPa)} kPa" },
+
+				new() { Key = "Carve vS/mS", Value = $"{f3(s.VS)} m³ / {f1(s.MS)} kg" },
+				new() { Key = "Carve vA/mA", Value = $"{f3(s.VA)} m³ / {f1(s.MA)} kg" },
+				new()
+				{
+					Key = "Pocket len/v/m", Value = $"{f1(s.LenPocket)} m / {f3(s.VA + s.VS)} m³ / {f1(s.MA + s.MS)} kg"
+				},
+				new() { Key = "ρmix", Value = $"{f1(s.RhoMix)} kg/m³" },
+
+				new() { Key = "Pocket TVD covered", Value = $"{f1(s.PocketTvdCovered)} m" },
+				new() { Key = "Remain TVD→TD", Value = $"{f1(s.RemainTvd)} m" },
+
+				new() { Key = "P_ann→bit", Value = $"{f0(s.P_ann_toBit_kPa)} kPa" },
+				new() { Key = "P_pocket→TD", Value = $"{f0(s.P_pocket_toTD_kPa)} kPa" },
+				new() { Key = "Target P@TD", Value = $"{f0(s.TargetP_TD_kPa)} kPa" },
+				new() { Key = "SABP", Value = $"{f0(s.SABP_kPa)} kPa" },
+
+				new() { Key = "Backfill need (this step)", Value = $"{f3(s.NeedBeforeFill_m3)} m³" },
+				new() { Key = "Kill used / Base used", Value = $"{f3(s.UsedKill_m3)} / {f3(s.UsedBase_m3)} m³" },
+				new() { Key = "Backfill remaining", Value = $"{f3(s.BackfillRemaining_m3)} m³" },
+			};
+			#endregion
+			
+			return results;
+		}
+
 		public readonly struct LayerTotals
 		{
 			public LayerTotals(int count, double tvd_m, double deltaP_kPa)
@@ -1344,8 +1777,11 @@ namespace JoshWellControl.Services
 				if (moved_m3 >= slugVolume_m3 - 1e-9) break;
 
 				// Take a parcel from the STRING bottom
-				var (parcelLen, mParcel, vParcel) = StackOps.TakeBottomMassByLen(str, false,
-					geom.LengthForStringVolume_m(0.0, parcelVol_m3), geom);
+				// var (parcelLen, mParcel, vParcel) = StackOps.TakeBottomMassByLen(str, false,
+				// 	geom.LengthForStringVolume_m(0.0, parcelVol_m3), geom);
+				var (parcelLen, mParcel, vParcel) = StackOps.TakeBottomMassByVolume(
+					str, sideAnnulus: false, volReq_m3: parcelVol_m3, geom);
+				
 				if (vParcel <= 1e-12) break;
 				double rhoParcel = mParcel / vParcel;
 
@@ -1389,9 +1825,9 @@ namespace JoshWellControl.Services
 		        double dPnow = Pstr_now - Pann_now;
 		        if (dPnow <= reseat_kPa + 1e-9) break;
 
-		        // One parcel from STRING bottom by volume→length conversion
-		        double reqLenStr = geom.LengthForStringVolume_m(0.0, parcelVol_m3);
-		        var (lenS, mS, vS) = StackOps.TakeBottomMassByLen(stringStack, false, reqLenStr, geom);
+				// One parcel: remove a fixed volume from STRING bottom (capacity-safe)
+		        var (lenS, mS, vS) = StackOps.TakeBottomMassByVolume(stringStack, sideAnnulus: false, volReq_m3: parcelVol_m3, geom);
+		        if (vS <= 1e-12 || lenS <= 1e-12) break;
 		        if (vS <= 1e-12 || lenS <= 1e-9) break;
 
 		        double rhoParcel = mS / vS;
