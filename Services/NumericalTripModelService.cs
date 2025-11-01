@@ -1233,6 +1233,7 @@ namespace JoshWellControl.Services
 			double tdTvd = tvdOfMd(input.StartBitMD_m);
 			double targetP_TD_kPa = input.TargetESDAtBit_kgpm3 /* rename to TargetESDAtTD_kgpm3 later */
 				* 9.81 * tdTvd / 1000.0;
+			
 
 			#region tripLoop
 			while (bitMD > input.EndMD_m + 1e-9)
@@ -1262,6 +1263,7 @@ namespace JoshWellControl.Services
 						targetP_TD_kPa,
 						pocketLayers,
 						input.EnableParcelDebug);
+
 
 					pulseSurfaceGain_m3_step += movedPulse_m3;
 
@@ -1337,6 +1339,7 @@ namespace JoshWellControl.Services
 					annulusStack.AdjustBit(bitMD);
 					stringStack.AdjustBit(bitMD);
 					annulusStack.EnsureInvariants(bitMD);
+					stringStack.EnsureInvariants(bitMD);
 				}
 				
 				var sLs = stringStack.DebugLayers;
@@ -1442,8 +1445,8 @@ namespace JoshWellControl.Services
 					if (l.Count > 0)
 					{
 						// Use Power-Law with the same 600/300 for all layers
-						double theta600 = 84;
-						double theta300 = 48;
+						double theta600 = 45;
+						double theta300 = 29;
 
 						var est = _swab.EstimateFromLayers_PowerLaw(
 							l,
